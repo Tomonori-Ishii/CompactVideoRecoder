@@ -305,7 +305,6 @@ int main() {
             vm.message = "Microphone disconnected";
             vm.messageIsSaved = false;
         }
-        vm.lightTheme = vr::platform::prefersLightTheme();
 
         BeginDrawing();
         vr::ui::drawFrame(layout, vm, font, ticker, dt, mouse, tooltip);

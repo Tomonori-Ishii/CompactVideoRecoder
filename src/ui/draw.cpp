@@ -26,18 +26,12 @@ struct Palette {
     Color tooltipText;
 };
 
-Palette paletteFor(bool light) {
-    if (light) {
-        return Palette{
-            Color{246, 246, 246, 255}, Color{34, 34, 34, 255}, Color{110, 110, 110, 255},
-            Color{218, 218, 218, 255}, Color{120, 120, 120, 255}, Color{200, 40, 40, 255},
-            Color{60, 60, 60, 255}, Color{40, 40, 40, 235}, Color{250, 250, 250, 255},
-        };
-    }
+// ライト固定（design.md 3.3 章）
+Palette lightPalette() {
     return Palette{
-        Color{30, 30, 30, 255}, Color{235, 235, 235, 255}, Color{150, 150, 150, 255},
-        Color{70, 70, 70, 255}, Color{170, 170, 170, 255}, Color{230, 70, 70, 255},
-        Color{210, 210, 210, 255}, Color{250, 250, 250, 235}, Color{30, 30, 30, 255},
+        Color{246, 246, 246, 255}, Color{34, 34, 34, 255}, Color{110, 110, 110, 255},
+        Color{218, 218, 218, 255}, Color{120, 120, 120, 255}, Color{200, 40, 40, 255},
+        Color{60, 60, 60, 255}, Color{40, 40, 40, 235}, Color{250, 250, 250, 255},
     };
 }
 
@@ -102,7 +96,7 @@ void drawIconMic(Rectangle r, Color c, bool muted) {
 
 void drawFrame(const Layout& l, const ViewModel& vm, Font font, TickerState& ticker, float dt,
                Vector2 mouse, const std::string& tooltip) {
-    const Palette p = paletteFor(vm.lightTheme);
+    const Palette p = lightPalette();
     ClearBackground(p.bg);
 
     // 経過時間（h:mm:ss.t）

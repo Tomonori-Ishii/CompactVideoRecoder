@@ -269,7 +269,7 @@
 ### 8.1 取得
 
 - 入力: 選択中のマイク（モノラル、48kHz、`f32`）。
-- スピーカー（システム音）: OS ごとの方法で取得する（`platform/` の文書）。取得できないときは、マイクだけで録画し、画面に「スピーカーの音を取得できません」と表示する（録画は止めない）。
+- スピーカー（システム音）: OS ごとの方法で取得する（`platform/` の文書）。取得できないときは、マイクだけで録画し、画面に「Cannot capture the speaker audio」と表示する（録画は止めない）。
 - 2 系統は、それぞれ独立したリングバッファ（2 秒分）に入れる。
 
 ### 8.2 混合と符号化
@@ -410,7 +410,7 @@
 | state.json の状態 | 扱い |
 |---|---|
 | `recording` | 削除（異常終了） |
-| `stopping` | 削除（異常終了）。`partialPath` の `.partial` も削除する |
+| `stopping` | 削除（異常終了）。`partialPath` の `.partial` も削除する（状態に関係なく、`partialPath` が書かれていれば削除する） |
 | `stopped-space` | 削除 |
 | `failed` | 削除 |
 | `saved` | 削除 |
@@ -427,6 +427,7 @@
   - `ERR_MIC_DENIED`: マイクの許可がない
   - `ERR_MIC_NOT_FOUND`: マイクが見つからない
   - `ERR_MIC_BUSY`: マイクが使用中・読めない
+  - `ERR_MIC_NO_DEVICES`: マイクが 1 つもない（文言は 2.5 章の「デバイスが 1 つもないとき」の文）
   - `ERR_CAPTURE_DENIED` / `ERR_CAPTURE_FAILED`: 画面の取得
   - `ERR_DISK_START` / `ERR_DISK_STOPPED` / `ERR_MUX_FAILED` / `ERR_WRITE_FAILED` / `ERR_AUDIO_OVERFLOW`: 共通
   - `ERR_OTHER`: その他（詳細を表示）
@@ -520,22 +521,25 @@
 ```
 .
 ├── CMakeLists.txt
+├── cmake/
+│   └── bin2c.cmake         フォントのファイルを C++ の配列に変換する（ビルド時）
 ├── src/
 │   ├── main.cpp            起動、メインループ
 │   ├── config.hpp          定数（第 14 章。inline constexpr）
-│   ├── app/                状態遷移、エラーの分類と文言（共通）
-│   ├── ui/                 レイアウト、描画（色の定数を含む）、フォント（共通）
+│   ├── strings.hpp         画面とログの文言（vr::text）
+│   ├── app/                状態遷移、録画の制御、エラーの分類と文言、CPU 監視（cpu_pacing）（共通）
+│   ├── ui/                 レイアウト、描画（色の定数を含む）、フォント（font_data.hpp は生成）（共通）
 │   ├── video/              縮小、符号化、同一フレーム判定（判定は未使用）（共通）
-│   ├── audio/              混合、RMS、ミュート、Opus（共通）
-│   ├── record/             セグメント、多重化（共通）。スキップスライスは未実装
-│   ├── storage/            state.json、起動時の掃除、ファイル名（共通）
+│   ├── audio/              混合、RMS、ミュート、Opus、リングバッファ（sample_ring.hpp）（共通）
+│   ├── record/             セグメント、ビット書き込み（bit_writer）、多重化（共通）。スキップスライスは未実装
+│   ├── storage/            state.json、起動時の掃除、ファイル名、空き容量の判定（共通）
 │   └── platform/
 │       ├── platform.hpp    インターフェース（第 17 章。共通。Objective-C 型を含まない）
-│       ├── linux/          Linux の実装（*.cpp）
-│       ├── windows/        Windows の実装（*.cpp）
-│       └── macos/          macOS の実装（*.cpp と、Apple API を使う *.mm）
-├── third_party/
-└── tests/                  簡易ハーネスによる単体テストと結合テスト
+│       ├── linux/          Linux の実装（*.cpp）。第 1 版はここだけ
+│       ├── windows/        Windows の実装（未実装）
+│       └── macos/          macOS の実装（未実装。Apple API を使う *.mm を含む予定）
+├── third_party/            miniaudio.h、フォント（Lato のサブセット）
+└── tests/                  簡易ハーネス（harness.hpp）による単体テストと結合テスト
 ```
 
 ### 16.4 FFmpeg の導入
@@ -594,10 +598,15 @@ double dpiScale();
 bool prefersLightTheme();
 bool reduceMotion();
 
-// 4b. 状態の確認（Linux の実装が持つ。Windows と macOS は実装時に決める）
+// 4b. 窓と状態の確認（Linux の実装が持つ。Windows と macOS は実装時に決める）
+Result cursorScreenPosition(float& x, float& y);               // カーソルの位置（画面全体の座標）。窓のドラッグに使う
+Result workArea(int& x, int& y, int& w, int& h);               // 作業領域（パネルを除いた画面）。起動時の窓の位置に使う
 bool isWaylandSession();                                       // Wayland なら開始を無効にする（linux.md 1 章）
 Result processCpuSeconds(double& out);                         // このプロセスの CPU 時間（秒）。CPU 監視に使う（6.3 章）
 int logicalCores();                                            // 論理コアの数
+
+// 4c. 音声の出力先（Linux）
+Result defaultSinkName(std::string& out);                      // 既定の出力先の名前（録画中に変わったら差し替える。linux.md 4.2）
 
 // 5. エラーと HW 符号化
 RecorderError errorFromNative(int nativeCode);                 // 第 13 章の種別へ変換

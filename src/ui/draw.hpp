@@ -25,7 +25,6 @@ struct ViewModel {
     bool saving = false;          // 保存中（進み具合を表示する）
     double savingPercent = 0.0;   // 0〜100
     std::string hoverText;        // ツールチップ（空なら出さない）
-    bool lightTheme = true;
 };
 
 struct TickerState {
