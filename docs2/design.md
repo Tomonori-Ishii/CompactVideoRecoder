@@ -495,7 +495,7 @@
 
 | 役割 | ライブラリ | 取得 | 備考 |
 |---|---|---|---|
-| UI と描画 | raylib 5.5 | FetchContent | 3 OS 対応 |
+| UI と描画 | raylib 5.5 | FetchContent | 3 OS 対応。描画方式は OS ごとに決める（mac / Windows は GPU が使えれば GPU、Linux は CPU のみ） |
 | UI の部品 | raygui 4.0 | `third_party/`（単一ヘッダ） | ボタン状態の管理のみ |
 | 音声の取得 | miniaudio 0.11 | `third_party/`（単一ヘッダ） | `MINIAUDIO_IMPLEMENTATION` は 1 つの `.cpp` だけ |
 | 符号化と mp4 | FFmpeg（libavcodec、libavformat、libavutil、libswscale） | OS ごとに導入（16.4 章） | libx264、libopus を有効にしてビルドされたもの |

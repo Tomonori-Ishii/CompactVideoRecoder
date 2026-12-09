@@ -110,6 +110,7 @@ pactl list short sources
 | 項目 | 実装 |
 |---|---|
 | DPI 倍率 | 1.0 |
+| 描画 | CPU のみ。`main` で `InitWindow` の前に `LIBGL_ALWAYS_SOFTWARE=1` を設定する（GPU は使わない）。GPU の有無による判定はしない。この VM は GPU の GLX 設定がなく、GPU 描画は失敗するため |
 | テーマ | 既定はライト。ダークの検出は、`GTK_THEME` や `gsettings`（`org.gnome.desktop.interface color-scheme`）を読む案（第 1 版はライト固定でもよい。決める） |
 | 動きを減らす | 無効（常に流す）。GNOME の `enable-animations` を読む案は、第 1 版では採らない |
 
