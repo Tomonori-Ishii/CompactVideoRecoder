@@ -1,4 +1,5 @@
 #include "app/recorder.hpp"
+#include "strings.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -289,7 +290,7 @@ bool Recorder::start(const RecordOptions& options, RecorderError& err, std::stri
     Impl& m = *impl_;
     if (m.running) {
         err = RecorderError::Other;
-        detail = "すでに録画中";
+        detail = text::kAlreadyRecording;
         return false;
     }
     m.stopRequested = false;
@@ -301,12 +302,12 @@ bool Recorder::start(const RecordOptions& options, RecorderError& err, std::stri
     // 保存先と空き容量（design.md 9、10.1 章）
     if (platform::userDataDir(m.baseDir) != platform::Result::Ok) {
         err = RecorderError::Other;
-        detail = "保存先を作れない";
+        detail = text::kNoSaveDir;
         return false;
     }
     if (platform::downloadsDir(m.downloads) != platform::Result::Ok) {
         err = RecorderError::Other;
-        detail = "Downloads を作れない";
+        detail = text::kNoDownloadsDir;
         return false;
     }
     std::uint64_t freeB = 0;
@@ -326,7 +327,7 @@ bool Recorder::start(const RecordOptions& options, RecorderError& err, std::stri
     std::filesystem::create_directories(m.recDir, ec);
     if (ec) {
         err = RecorderError::Other;
-        detail = "録画フォルダを作れない";
+        detail = text::kNoRecordingDir;
         return false;
     }
 
@@ -345,7 +346,7 @@ bool Recorder::start(const RecordOptions& options, RecorderError& err, std::stri
                                       config::kVideoBitrate, why);
     if (!m.letterbox || !m.h264) {
         err = RecorderError::Other;
-        detail = why.empty() ? "映像の符号化器を開けない" : why;
+        detail = why.empty() ? text::kNoVideoEncoder : why;
         return false;
     }
     m.encoderName = m.h264->name();
@@ -443,7 +444,7 @@ bool Recorder::stop(RecorderError& err, std::string& detail, std::filesystem::pa
     Impl& m = *impl_;
     if (!m.running) {
         err = RecorderError::Other;
-        detail = "録画していない";
+        detail = text::kNotRecording;
         return false;
     }
     m.stopRequested = true;
@@ -522,7 +523,7 @@ bool Recorder::stop(RecorderError& err, std::string& detail, std::filesystem::pa
         std::filesystem::remove(partial, ec);
         m.saveState("failed", std::nullopt);
         err = RecorderError::MuxFailed;
-        detail = "名前の変更に失敗";
+        detail = text::kRenameFailed;
         return false;
     }
     m.saveState("saved", std::nullopt);

@@ -496,6 +496,7 @@
 - 資源: RAII で管理する。FFmpeg の `AVFormatContext`、`AVCodecContext`、`AVFrame`、`AVPacket` などは、独自の削除子を持つ `std::unique_ptr` で包む。`FILE` は使わず、`std::ofstream` を使う。
 - スレッド: `std::thread`、`std::mutex`、`std::condition_variable`、`std::atomic`。
 - 名前空間: 共通は `vr`、OS 層は `vr::platform`。ヘッダで `using namespace` を使わない。
+- 画面とログに出す文字列は、`src/strings.hpp`（`vr::text`）に集約する。ほかのファイルに直接書かない。フォントに入れる文字は `text::kFontTexts` から決まる。
 - C のライブラリ（FFmpeg、miniaudio、raylib、raygui、X11、Win32）は、C++ から直接 include して使う。raygui の実装は 1 つの `.cpp` だけに置き、`extern "C"` で囲む。
 - OS の選択: CMake が `src/platform/<os>/` の対応するファイルだけをビルドする（`if(WIN32)` / `if(APPLE)` / `if(UNIX AND NOT APPLE)`）。
 

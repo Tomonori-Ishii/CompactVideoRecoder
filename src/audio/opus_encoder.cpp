@@ -1,4 +1,5 @@
 #include "audio/opus_encoder.hpp"
+#include "strings.hpp"
 
 #include <cstring>
 
@@ -46,7 +47,7 @@ OpusEncoder::~OpusEncoder() = default;
 std::unique_ptr<OpusEncoder> OpusEncoder::open(int sampleRate, int bitrate, std::string& errorText) {
     const AVCodec* codec = avcodec_find_encoder_by_name("libopus");
     if (!codec) {
-        errorText = "libopus が無い";
+        errorText = text::kOpusMissing;
         return nullptr;
     }
     auto impl = std::make_unique<Impl>();
@@ -63,7 +64,7 @@ std::unique_ptr<OpusEncoder> OpusEncoder::open(int sampleRate, int bitrate, std:
     if (r < 0) {
         char buf[AV_ERROR_MAX_STRING_SIZE] = {};
         av_strerror(r, buf, sizeof buf);
-        errorText = std::string("libopus を開けない: ") + buf;
+        errorText = std::string(std::string(text::kOpusOpenFailed) + ": ") + buf;
         return nullptr;
     }
     impl->frameSize = c->frame_size > 0 ? c->frame_size : 960;

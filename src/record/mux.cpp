@@ -1,4 +1,5 @@
 #include "record/mux.hpp"
+#include "strings.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -63,7 +64,7 @@ MuxResult muxToMp4(const std::filesystem::path& dir, const std::filesystem::path
     MuxResult result;
     const auto files = segmentFiles(dir);
     if (files.empty()) {
-        result.error = "セグメントが無い";
+        result.error = text::kNoSegment;
         return result;
     }
 
@@ -82,14 +83,14 @@ MuxResult muxToMp4(const std::filesystem::path& dir, const std::filesystem::path
         if (!avcc.empty() && !opusHead.empty()) break;
     }
     if (avcc.empty() || opusHead.empty()) {
-        result.error = "設定（avcC か OpusHead）が無い";
+        result.error = text::kCodecConfigMissing;
         return result;
     }
 
     // 2. mp4 を開き、2 本のストリームを作る。
     AVFormatContext* raw = nullptr;
     if (avformat_alloc_output_context2(&raw, nullptr, "mp4", outPath.string().c_str()) < 0 || !raw) {
-        result.error = "mp4 の作成に失敗";
+        result.error = text::kMp4Failed;
         return result;
     }
     std::unique_ptr<AVFormatContext, FormatDeleter> ctx(raw);
@@ -97,7 +98,7 @@ MuxResult muxToMp4(const std::filesystem::path& dir, const std::filesystem::path
     AVStream* vst = avformat_new_stream(ctx.get(), nullptr);
     AVStream* ast = avformat_new_stream(ctx.get(), nullptr);
     if (!vst || !ast) {
-        result.error = "ストリームの作成に失敗";
+        result.error = text::kStreamFailed;
         return result;
     }
     const AVRational videoTb{1, config::kVideoFps};
@@ -132,13 +133,13 @@ MuxResult muxToMp4(const std::filesystem::path& dir, const std::filesystem::path
     if (!(ctx->oformat->flags & AVFMT_NOFILE)) {
         const int r = avio_open(&ctx->pb, outPath.string().c_str(), AVIO_FLAG_WRITE);
         if (r < 0) {
-            result.error = "出力を開けない: " + errText(r);
+            result.error = std::string(text::kOpenFailed) + ": " + errText(r);
             return result;
         }
     }
     int r = avformat_write_header(ctx.get(), nullptr);
     if (r < 0) {
-        result.error = "ヘッダの書き込みに失敗: " + errText(r);
+        result.error = std::string(text::kHeaderWriteFailed) + ": " + errText(r);
         return result;
     }
     // muxer が時間基準を変えることがあるので、書く前に実際の値を取る。
@@ -154,7 +155,7 @@ MuxResult muxToMp4(const std::filesystem::path& dir, const std::filesystem::path
     for (const auto& f : files) {
         auto reader = SegmentReader::open(f);
         if (!reader) {
-            result.error = "セグメントを開けない: " + f.string();
+            result.error = std::string(text::kSegmentOpenFailed) + ": " + f.string();
             return result;
         }
         Record rec;
@@ -162,7 +163,7 @@ MuxResult muxToMp4(const std::filesystem::path& dir, const std::filesystem::path
             if (rec.type != RecordType::Video && rec.type != RecordType::Audio) continue;
             if (rec.data.empty()) continue;
             if (av_new_packet(pkt.get(), static_cast<int>(rec.data.size())) < 0) {
-                result.error = "パケットの確保に失敗";
+                result.error = text::kPacketAllocFailed;
                 return result;
             }
             std::memcpy(pkt->data, rec.data.data(), rec.data.size());
@@ -177,7 +178,7 @@ MuxResult muxToMp4(const std::filesystem::path& dir, const std::filesystem::path
             r = av_interleaved_write_frame(ctx.get(), pkt.get());
             av_packet_unref(pkt.get());
             if (r < 0) {
-                result.error = "書き込みに失敗: " + errText(r);
+                result.error = std::string(text::kWriteFailed) + ": " + errText(r);
                 return result;
             }
             if (isVideo) ++written;
@@ -188,14 +189,14 @@ MuxResult muxToMp4(const std::filesystem::path& dir, const std::filesystem::path
             }
         }
         if (!reader->ok()) {
-            result.error = "セグメントが途中で切れている: " + f.string();
+            result.error = std::string(text::kSegmentTruncated) + ": " + f.string();
             return result;
         }
     }
 
     r = av_write_trailer(ctx.get());
     if (r < 0) {
-        result.error = "終端の書き込みに失敗: " + errText(r);
+        result.error = std::string(text::kTrailerWriteFailed) + ": " + errText(r);
         return result;
     }
     if (progress) progress(1.0);

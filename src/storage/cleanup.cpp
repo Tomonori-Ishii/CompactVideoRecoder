@@ -1,4 +1,5 @@
 #include "storage/cleanup.hpp"
+#include "strings.hpp"
 
 #include "storage/state_file.hpp"
 
@@ -17,13 +18,13 @@ CleanupResult cleanupRecordings(const std::filesystem::path& userDir) {
         const auto info = readStateFile(entry.path());
         if (!info) {
             ++result.kept;
-            result.log.push_back("state.json を読めないため残す: " + entry.path().string());
+            result.log.push_back(std::string(text::kLogStateUnreadable) + ": " + entry.path().string());
             continue;
         }
         const std::string& s = info->state;
         if (s != "saved" && s != "recording" && s != "stopping" && s != "stopped-space" && s != "failed") {
             ++result.kept;
-            result.log.push_back("状態が不明なため残す（" + s + "）: " + entry.path().string());
+            result.log.push_back(text::kLogUnknownStateOpen + s + text::kLogUnknownStateClose + entry.path().string());
             continue;
         }
 
@@ -37,7 +38,7 @@ CleanupResult cleanupRecordings(const std::filesystem::path& userDir) {
         std::filesystem::remove_all(entry.path(), re);
         if (re) {
             ++result.kept;
-            result.log.push_back("削除に失敗: " + entry.path().string() + " (" + re.message() + ")");
+            result.log.push_back(std::string(text::kLogDeleteFailed) + ": " + entry.path().string() + " (" + re.message() + ")");
         } else {
             ++result.removed;
         }

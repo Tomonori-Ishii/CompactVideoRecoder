@@ -1,4 +1,5 @@
 #include "video/h264_encoder.hpp"
+#include "strings.hpp"
 
 #include <cstring>
 
@@ -60,7 +61,7 @@ std::unique_ptr<H264Encoder> H264Encoder::open(int width, int height, int fps, s
     // libx264 を優先し、無ければ開けない（HW 符号化器は後の段階で候補に加える）。
     const AVCodec* codec = avcodec_find_encoder_by_name("libx264");
     if (!codec) {
-        errorText = "libx264 が無い";
+        errorText = text::kX264Missing;
         return nullptr;
     }
     auto impl = std::make_unique<Impl>();
@@ -69,7 +70,7 @@ std::unique_ptr<H264Encoder> H264Encoder::open(int width, int height, int fps, s
     impl->height = height;
     impl->ctx.reset(avcodec_alloc_context3(codec));
     if (!impl->ctx) {
-        errorText = "符号化器の確保に失敗";
+        errorText = text::kEncoderAllocFailed;
         return nullptr;
     }
     AVCodecContext* c = impl->ctx.get();
@@ -102,7 +103,7 @@ std::unique_ptr<H264Encoder> H264Encoder::open(int width, int height, int fps, s
     const int r = avcodec_open2(c, codec, &opts);
     av_dict_free(&opts);
     if (r < 0) {
-        errorText = "libx264 を開けない: " + errText(r);
+        errorText = std::string(text::kX264OpenFailed) + ": " + errText(r);
         return nullptr;
     }
     impl->extradata.assign(c->extradata, c->extradata + c->extradata_size);
@@ -110,7 +111,7 @@ std::unique_ptr<H264Encoder> H264Encoder::open(int width, int height, int fps, s
     impl->frame.reset(av_frame_alloc());
     impl->packet.reset(av_packet_alloc());
     if (!impl->frame || !impl->packet) {
-        errorText = "フレームの確保に失敗";
+        errorText = text::kFrameAllocFailed;
         return nullptr;
     }
     impl->frame->format = AV_PIX_FMT_YUV420P;
@@ -118,7 +119,7 @@ std::unique_ptr<H264Encoder> H264Encoder::open(int width, int height, int fps, s
     impl->frame->height = height;
     impl->frame->color_range = AVCOL_RANGE_MPEG;
     if (av_frame_get_buffer(impl->frame.get(), 0) < 0) {
-        errorText = "フレームの buffer 確保に失敗";
+        errorText = text::kFrameBufferAllocFailed;
         return nullptr;
     }
     return std::unique_ptr<H264Encoder>(new H264Encoder(std::move(impl)));

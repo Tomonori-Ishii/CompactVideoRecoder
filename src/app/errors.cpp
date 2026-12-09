@@ -1,4 +1,5 @@
 #include "app/errors.hpp"
+#include "strings.hpp"
 
 namespace vr {
 
@@ -12,31 +13,31 @@ bool isLeadByte(unsigned char c) { return (c & 0xC0) != 0x80; }
 std::string errorMessage(RecorderError error, const std::string& detail) {
     switch (error) {
         case RecorderError::MicDenied:
-            return "マイクの使用が許可されていません。OSやアプリのマイク設定を確認してください。";
+            return text::kErrMicDenied;
         case RecorderError::MicNotFound:
-            return "マイクが見つかりません。マイクを接続してから再度お試しください。";
+            return text::kErrMicNotFound;
         case RecorderError::NoMicDevices:
-            return "マイクが見つかりません。マイクを接続してください。";
+            return text::kErrNoMicDevices;
         case RecorderError::MicBusy:
-            return "マイクを使用できません。他のアプリがマイクを使用していないか確認してください。";
+            return text::kErrMicBusy;
         case RecorderError::CaptureDenied:
-            return "画面の録画が許可されていません。OSやアプリの画面収録の設定を確認してください。";
+            return text::kErrCaptureDenied;
         case RecorderError::CaptureFailed:
-            return "画面の取得に失敗しました。";
+            return text::kErrCaptureFailed;
         case RecorderError::DiskStart:
-            return "空き容量が不足しているため、録画を始められません。";
+            return text::kErrDiskStart;
         case RecorderError::DiskStopped:
-            return "空き容量が不足したため録画を止めました。途中の録画の場所: " + detail;
+            return text::kErrDiskStoppedPrefix + detail;
         case RecorderError::MuxFailed:
-            return "mp4 の作成に失敗しました。";
+            return text::kErrMuxFailed;
         case RecorderError::WriteFailed:
-            return "一時ファイルへの書き込みに失敗しました。";
+            return text::kErrWriteFailed;
         case RecorderError::AudioOverflow:
-            return "音声の処理が追いつかなかったため、録画を止めました。";
+            return text::kErrAudioOverflow;
         case RecorderError::Other:
-            return "エラーが発生しました: " + detail;
+            return text::kErrOtherPrefix + detail;
     }
-    return "エラーが発生しました: " + detail;
+    return text::kErrOtherPrefix + detail;
 }
 
 std::string truncateWithEllipsis(const std::string& utf8, std::size_t maxChars) {
@@ -61,7 +62,7 @@ std::string truncateWithEllipsis(const std::string& utf8, std::size_t maxChars) 
         }
         end = i + 1;
     }
-    return utf8.substr(0, end) + "…";
+    return utf8.substr(0, end) + text::kEllipsis;
 }
 
 }  // namespace vr

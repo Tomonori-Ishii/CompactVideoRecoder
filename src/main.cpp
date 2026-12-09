@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "app/errors.hpp"
+#include "strings.hpp"
 #include "app/recorder.hpp"
 #include "app/state_machine.hpp"
 #include "config.hpp"
@@ -32,17 +33,6 @@ namespace {
 constexpr const char* kFontPath = VR_FONT_PATH;
 constexpr float kFontBaseSize = 14.0f;   // 14px。UI の文字サイズと合わせる
 
-// 画面に出す日本語の文字（フォントに含める範囲）。
-const char* const kUiStrings[] = {
-    "開始", "一時停止", "再開", "停止", "ミュート", "ミュート解除", "マイク", "マイクが見つかりません",
-    "保存しています… ", "保存しました: ", "スピーカーの音を取得できません", "録画していない",
-    "すでに録画中", "保存先を作れない", "Downloads を作れない", "録画フォルダを作れない",
-    "映像の符号化器を開けない", "セグメントが無い", "名前の変更に失敗", "パケットの確保に失敗",
-    "書き込みに失敗", "ヘッダの書き込みに失敗", "終端の書き込みに失敗", "出力を開けない",
-    "名前の変更に失敗", "mp4 の作成に失敗", "ストリームの作成に失敗", "フレームの確保に失敗",
-    "設定（avcC か OpusHead）が無い", "セグメントが途中で切れている", "セグメントを開けない",
-};
-
 // フォントに入れる文字の集まり（ASCII、表示文言、エラー文言）
 std::vector<int> collectCodepoints() {
     std::set<int> cps;
@@ -54,7 +44,7 @@ std::vector<int> collectCodepoints() {
         for (int i = 0; i < count; ++i) cps.insert(list[i]);
         UnloadCodepoints(list);
     };
-    for (const char* s : kUiStrings) addText(s);
+    for (const char* s : vr::text::kFontTexts) addText(s);
     for (int e = 0; e <= static_cast<int>(vr::RecorderError::Other); ++e) {
         addText(vr::errorMessage(static_cast<vr::RecorderError>(e), "x"));
     }
@@ -74,7 +64,7 @@ std::string micLabel(const std::vector<vr::platform::InputDevice>& devices, std:
     if (devices.empty()) return "";
     const auto& d = devices[index % devices.size()];
     if (!d.name.empty()) return d.name;
-    return "マイク " + std::to_string(index % devices.size() + 1);
+    return vr::text::kMicPrefix + std::to_string(index % devices.size() + 1);
 }
 
 }  // namespace
@@ -87,7 +77,7 @@ int main() {
 #endif
     // ALWAYS_RUN: 最小化中もループを止めない（録画中に最小化するため。raylib は既定では止める）
     SetConfigFlags(FLAG_WINDOW_UNDECORATED | FLAG_WINDOW_ALWAYS_RUN);
-    InitWindow(vr::config::kWindowWidth, vr::config::kWindowHeight, "Video Recoder");
+    InitWindow(vr::config::kWindowWidth, vr::config::kWindowHeight, vr::text::kAppTitle);
     // 起動時の位置: 窓の左下を、作業領域（パネルを除いた画面）の左下に合わせる。
     // 作業領域が分からない OS では、窓がいる画面の左下に合わせる。
     {
@@ -116,7 +106,7 @@ int main() {
         cleanupThread = std::thread([&]() {
             cleanupResult = vr::cleanupRecordings(userDir);
             std::ofstream log(userDir / "recorder.log", std::ios::app);
-            log << "起動時の掃除: 削除 " << cleanupResult.removed << " 件、残す " << cleanupResult.kept << " 件\n";
+            log << vr::text::kLogStartupCleanup << cleanupResult.removed << vr::text::kLogKeptCount << cleanupResult.kept << vr::text::kLogCountUnit;
             for (const auto& line : cleanupResult.log) log << "  " << line << "\n";
             cleanupDone = true;
         });
@@ -133,9 +123,9 @@ int main() {
     bool muted = false;
     // 開始できない環境（Wayland など）は、起動時に英語で知らせ、開始ボタンを無効にする
     const bool waylandSession = vr::platform::isWaylandSession();
-    std::string message = waylandSession ? "Wayland is not supported." : "";
+    std::string message = waylandSession ? vr::text::kWaylandNotSupported : "";
     bool messageIsSaved = false;
-    std::string lastTitle = "Video Recoder";
+    std::string lastTitle = vr::text::kAppTitle;
     double lastMicRefresh = GetTime();
     // 窓の移動（ボタン以外を左ドラッグ）。押した時の窓の位置とカーソルの位置を覚えておき、
     // 動いた分だけ窓を動かす（カーソルは画面全体の座標で取る）
@@ -183,12 +173,12 @@ int main() {
         // 操作
         if (hit) {
             switch (*hit) {
-                case vr::ui::Button::Start: tooltip = "開始"; break;
+                case vr::ui::Button::Start: tooltip = vr::text::kStart; break;
                 case vr::ui::Button::PauseResume:
-                    tooltip = state == vr::RecState::Paused ? "再開" : "一時停止";
+                    tooltip = state == vr::RecState::Paused ? vr::text::kResume : vr::text::kPause;
                     break;
-                case vr::ui::Button::Stop: tooltip = "停止"; break;
-                case vr::ui::Button::Mute: tooltip = muted ? "ミュート解除" : "ミュート"; break;
+                case vr::ui::Button::Stop: tooltip = vr::text::kStop; break;
+                case vr::ui::Button::Mute: tooltip = muted ? vr::text::kUnmute : vr::text::kMute; break;
                 case vr::ui::Button::Mic: break;
             }
         }
@@ -281,7 +271,7 @@ int main() {
             stopThread.join();
             if (stopOk) {
                 state = vr::nextState(state, vr::RecEvent::StopFinished).value_or(state);
-                message = "保存しました: " + savedPath.string();
+                message = vr::text::kSaved + savedPath.string();
                 messageIsSaved = true;
                 ticker.offset = 0.0f;
             } else {
@@ -300,14 +290,14 @@ int main() {
                            : 0;
         // 窓のタイトルに経過時間を出す（最小化中もタスクバーで見える）。秒単位で更新する
         {
-            std::string title = "Video Recoder";
+            std::string title = vr::text::kAppTitle;
             if (state == vr::RecState::Recording || state == vr::RecState::Paused) {
                 const std::int64_t total = vm.elapsedMs / 1000;
                 char buf[32];
                 std::snprintf(buf, sizeof buf, " - %lld:%02lld:%02lld", static_cast<long long>(total / 3600),
                               static_cast<long long>(total / 60 % 60), static_cast<long long>(total % 60));
                 title += buf;
-                if (state == vr::RecState::Paused) title += " 一時停止";
+                if (state == vr::RecState::Paused) title += vr::text::kPausedSuffix;
             }
             if (title != lastTitle) {
                 SetWindowTitle(title.c_str());
@@ -328,7 +318,7 @@ int main() {
         vm.messageIsSaved = messageIsSaved;
         vm.message = message;
         if (live && message.empty() && !vm.speakerOk) {
-            vm.message = "スピーカーの音を取得できません";
+            vm.message = vr::text::kNoSpeaker;
         }
         // マイクの切断は英語で表示する（無音のまま録り続けていることを示す）
         if (recorder.isRecording() && recorder.micLost()) {
