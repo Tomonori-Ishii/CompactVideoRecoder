@@ -209,6 +209,14 @@ int main() {
             }
         }
 
+        // 録画スレッドが止めた（空き容量、取得失敗、音声の溢れ、上限）ら、画面も停止する。
+        // 停止の処理が理由を判定し、エラーがあれば下段に表示する。
+        if ((state == vr::RecState::Recording || state == vr::RecState::Paused) &&
+            recorder.autoStopRequested()) {
+            messageIsSaved = false;
+            beginStop();
+        }
+
         // 停止の完了
         if (state == vr::RecState::Stopping && stopDone.load()) {
             stopThread.join();

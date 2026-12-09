@@ -37,6 +37,9 @@ public:
     bool stop(RecorderError& err, std::string& detail, std::filesystem::path& savedPath);
 
     bool isRecording() const;
+    // 録画スレッドが停止を要求したか（空き容量、取得失敗、音声の溢れ、2 時間の上限）。
+    // 画面は、これが true になったら stop() を呼ぶ。
+    bool autoStopRequested() const;
     // 映像の記録済みフレーム数（時刻の基準は 1/10 秒）。
     std::uint64_t framesRecorded() const;
     // 直近の音量（dB。-60〜0）。

@@ -439,6 +439,7 @@ bool Recorder::stop(RecorderError& err, std::string& detail, std::filesystem::pa
 }
 
 bool Recorder::isRecording() const { return impl_->running.load(); }
+bool Recorder::autoStopRequested() const { return impl_->running.load() && impl_->stopRequested.load(); }
 std::uint64_t Recorder::framesRecorded() const { return impl_->frames.load(); }
 double Recorder::levelDb() const { return impl_->level.load(); }
 bool Recorder::speakerAvailable() const { return impl_->speakerOk.load(); }
