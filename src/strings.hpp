@@ -20,6 +20,7 @@ inline constexpr const char* kMicPrefix = "Mic ";          // 番号を続ける
 inline constexpr const char* kMicNotFound = "Microphone not found";
 inline constexpr const char* kSaving = "Saving... ";
 inline constexpr const char* kSaved = "Saved: ";            // 続けてファイルの場所を書く
+inline constexpr const char* kSavedAtLimit = "2-hour limit reached. Saved: ";  // 上限で止めたとき。続けて場所を書く
 inline constexpr const char* kNoSpeaker = "Cannot capture the speaker audio";
 inline constexpr const char* kMicDisconnected = "Microphone disconnected";
 inline constexpr const char* kPausedSuffix = " (Paused)";   // ウィンドウのタイトルに付ける

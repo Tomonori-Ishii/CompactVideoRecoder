@@ -46,7 +46,7 @@ struct Recorder::Impl {
     std::atomic<double> level{-60.0};
     std::atomic<bool> speakerOk{false};
     std::atomic<double> muxProgress{0.0};
-    std::atomic<int> stopCause{0};   // 0 なし、1 空き容量、2 取得失敗、3 書き込み失敗、4 音声の溢れ
+    std::atomic<int> stopCause{0};   // 0 なし、1 空き容量、2 取得失敗、3 書き込み失敗、4 音声の溢れ、5 上限（2 時間）
     std::mutex stateMu;
 
     // 資源
@@ -225,6 +225,7 @@ void Recorder::Impl::videoLoop() {
             }
         }
         if (tick >= static_cast<std::int64_t>(config::kMaxRecordingSeconds) * config::kTickRate) {
+            if (stopCause.load() == 0) stopCause = 5;   // ほかの理由が先に立っていれば、それを残す
             stopRequested = true;   // 上限（2 時間）
         }
     }
@@ -604,6 +605,7 @@ bool Recorder::stop(RecorderError& err, std::string& detail, std::filesystem::pa
 }
 
 bool Recorder::isRecording() const { return impl_->running.load(); }
+bool Recorder::stoppedAtLimit() const { return impl_->stopCause.load() == 5; }
 bool Recorder::autoStopRequested() const { return impl_->running.load() && impl_->stopRequested.load(); }
 std::uint64_t Recorder::framesRecorded() const { return impl_->frames.load(); }
 

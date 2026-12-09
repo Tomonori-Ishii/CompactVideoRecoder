@@ -262,7 +262,7 @@ int main() {
             stopThread.join();
             if (stopOk) {
                 state = vr::nextState(state, vr::RecEvent::StopFinished).value_or(state);
-                message = vr::text::kSaved + savedPath.string();
+                message = (recorder.stoppedAtLimit() ? vr::text::kSavedAtLimit : vr::text::kSaved) + savedPath.string();
                 messageIsSaved = true;
                 ticker.offset = 0.0f;
             } else {

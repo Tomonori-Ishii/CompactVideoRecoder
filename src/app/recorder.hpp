@@ -44,6 +44,8 @@ public:
     // 録画スレッドが停止を要求したか（空き容量、取得失敗、音声の溢れ、2 時間の上限）。
     // 画面は、これが true になったら stop() を呼ぶ。
     bool autoStopRequested() const;
+    // 録画を止めた理由が上限（2 時間）だったか。停止が終わった後に読む。
+    bool stoppedAtLimit() const;
     // 映像の記録済みフレーム数（時刻の基準は 1/10 秒）。
     std::uint64_t framesRecorded() const;
     // 記録済みの映像の長さ（ミリ秒。一時停止の時間は含まない。fps が変わっても正しい）
