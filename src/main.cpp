@@ -30,7 +30,7 @@ namespace {
 #define VR_FONT_PATH "third_party/fonts/NotoSansJP-Subset.ttf"
 #endif
 constexpr const char* kFontPath = VR_FONT_PATH;
-constexpr float kFontBaseSize = 22.0f;
+constexpr float kFontBaseSize = 14.0f;   // 14px。UI の文字サイズと合わせる
 
 // 画面に出す日本語の文字（フォントに含める範囲）。
 const char* const kUiStrings[] = {

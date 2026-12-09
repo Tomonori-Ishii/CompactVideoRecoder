@@ -10,6 +10,9 @@ namespace vr::ui {
 
 namespace {
 
+// 文字サイズは全て 14px。main.cpp の kFontBaseSize も同じ値にする。
+constexpr float kFontSize = 14.0f;   // 14px
+
 struct Palette {
     Color bg;
     Color text;
@@ -102,10 +105,10 @@ void drawFrame(const Layout& l, const ViewModel& vm, Font font, TickerState& tic
     ClearBackground(p.bg);
 
     // 経過時間（h:mm:ss.t）
-    drawText(font, formatElapsedMs(vm.elapsedMs), l.elapsed, 13.0f, p.text);
+    drawText(font, formatElapsedMs(vm.elapsedMs), l.elapsed, kFontSize, p.text);
 
     // dB 表示（幅 52、右揃え）
-    drawText(font, formatDb(vm.db), l.db, 11.0f, p.subtle, true);
+    drawText(font, formatDb(vm.db), l.db, kFontSize, p.subtle, true);
 
     // 音量バー（灰色 1 色）
     DrawRectangleRounded(l.meter, 0.5f, 8, p.meterBack);
@@ -120,7 +123,7 @@ void drawFrame(const Layout& l, const ViewModel& vm, Font font, TickerState& tic
     const Enablement en = enablementFor(vm.state);
     const float micAlpha = en.micSelect && vm.micAvailable ? 1.0f : 0.45f;
     const std::string micLabel = vm.micAvailable ? vm.micName : "マイクが見つかりません";
-    drawText(font, fitToWidth(font, micLabel, 11.0f, l.mic.width), l.mic, 11.0f, withAlpha(p.text, micAlpha));
+    drawText(font, fitToWidth(font, micLabel, kFontSize, l.mic.width), l.mic, kFontSize, withAlpha(p.text, micAlpha));
 
     // ボタン
     const bool isPaused = vm.state == RecState::Paused;
@@ -143,7 +146,7 @@ void drawFrame(const Layout& l, const ViewModel& vm, Font font, TickerState& tic
     if (vm.saving) {
         msg = "保存しています… " + std::to_string(static_cast<int>(std::round(vm.savingPercent))) + "%";
     }
-    const float msgSize = 11.0f;
+    const float msgSize = kFontSize;
     const Color msgColor = withAlpha(p.subtle, 1.0f);
     if (vm.messageIsSaved && !msg.empty()) {
         const float textW = MeasureTextEx(font, msg.c_str(), msgSize, 0.0f).x;
@@ -168,7 +171,7 @@ void drawFrame(const Layout& l, const ViewModel& vm, Font font, TickerState& tic
 
     // ツールチップ（マウスの近く。窓の中に収める）
     if (!tooltip.empty()) {
-        const float tipSize = 11.0f;
+        const float tipSize = kFontSize;
         const Vector2 m = MeasureTextEx(font, tooltip.c_str(), tipSize, 0.0f);
         float x = mouse.x + 8.0f;
         float y = mouse.y + 12.0f;
