@@ -20,7 +20,8 @@
 ## 2. 画面取得（第 17 章の実装）
 
 - 方式: MIT-SHM の `XShmGetImage`。取得元はルートウィンドウ。
-- 対象の矩形: RandR の**プライマリ出力**の矩形。`XRRGetOutputPrimary`、`XRRGetOutputInfo`、`XRRGetCrtcInfo` で位置と寸法を求める。
+- 対象の矩形: RandR の**プライマリ出力**の矩形。`XRRGetOutputPrimary`、`XRRGetOutputInfo`、`XRRGetCrtcInfo` で位置と寸法を求める。拡張ディスプレイは含めない。
+- 基本出力が無い・無効なときは、位置が (0, 0) の有効な画面を使う。それも無ければ X のルート画面（RandR が使えない環境だけ）。以前はルート画面（全画面）に落ちていたため、拡張ディスプレイが映る恐れがあった。
 - 共有メモリが使えないときは `XGetImage` に戻す。
 - 画素形式: 通常の 24bit または 32bit の TrueColor を BGRA に変換する。
 - カーソル: `XGetImage` と `XShmGetImage` はカーソルを含まない。

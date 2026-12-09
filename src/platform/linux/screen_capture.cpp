@@ -30,27 +30,45 @@ struct Rect {
     int h;
 };
 
-// プライマリ出力の矩形（RandR）。取れなければ X のルート画面の寸法。
+// 出力 out の矩形を求める。有効な出力（CRTC に接続し、寸法がある）なら true。
+bool primaryFromOutput(Display* dpy, XRRScreenResources* res, RROutput out, Rect& r) {
+    if (out == None) return false;
+    XRROutputInfo* oi = XRRGetOutputInfo(dpy, res, out);
+    if (!oi) return false;
+    bool ok = false;
+    if (oi->crtc != None) {
+        if (XRRCrtcInfo* ci = XRRGetCrtcInfo(dpy, res, oi->crtc)) {
+            r = Rect{ci->x, ci->y, static_cast<int>(ci->width), static_cast<int>(ci->height)};
+            ok = r.w > 0 && r.h > 0;
+            XRRFreeCrtcInfo(ci);
+        }
+    }
+    XRRFreeOutputInfo(oi);
+    return ok;
+}
+
+// 録画する画面（基本ディスプレイ）の矩形（RandR）。拡張ディスプレイは含めない。
+// 1. OS の基本出力（XRRGetOutputPrimary）が有効なら、その矩形。
+// 2. 基本出力が無い・無効なら、位置が (0, 0) の有効な画面。
+// 3. それも無ければ X のルート画面の寸法（RandR が使えない環境）。
 Rect primaryRect(Display* dpy) {
     const int screen = DefaultScreen(dpy);
     Window root = RootWindow(dpy, screen);
     if (XRRScreenResources* res = XRRGetScreenResourcesCurrent(dpy, root)) {
-        RROutput primary = XRRGetOutputPrimary(dpy, root);
-        if (primary != None) {
-            if (XRROutputInfo* oi = XRRGetOutputInfo(dpy, res, primary)) {
-                if (oi->crtc != None) {
-                    if (XRRCrtcInfo* ci = XRRGetCrtcInfo(dpy, res, oi->crtc)) {
-                        Rect r{ci->x, ci->y, static_cast<int>(ci->width), static_cast<int>(ci->height)};
-                        XRRFreeCrtcInfo(ci);
-                        XRRFreeOutputInfo(oi);
-                        XRRFreeScreenResources(res);
-                        if (r.w > 0 && r.h > 0) return r;
-                    } else {
-                        XRRFreeOutputInfo(oi);
-                    }
-                } else {
-                    XRRFreeOutputInfo(oi);
-                }
+        if (Rect r{}; primaryFromOutput(dpy, res, XRRGetOutputPrimary(dpy, root), r)) {
+            XRRFreeScreenResources(res);
+            return r;
+        }
+        // 基本出力が無い場合は、位置が (0, 0) の有効な画面を使う
+        for (int i = 0; i < res->ncrtc; ++i) {
+            XRRCrtcInfo* ci = XRRGetCrtcInfo(dpy, res, res->crtcs[i]);
+            if (!ci) continue;
+            const bool origin = ci->x == 0 && ci->y == 0 && ci->width > 0 && ci->height > 0;
+            Rect r{ci->x, ci->y, static_cast<int>(ci->width), static_cast<int>(ci->height)};
+            XRRFreeCrtcInfo(ci);
+            if (origin) {
+                XRRFreeScreenResources(res);
+                return r;
             }
         }
         XRRFreeScreenResources(res);
