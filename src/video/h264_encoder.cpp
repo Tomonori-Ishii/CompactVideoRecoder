@@ -98,6 +98,8 @@ std::unique_ptr<H264Encoder> H264Encoder::open(int width, int height, int fps, s
 
     AVDictionary* opts = nullptr;
     av_dict_set(&opts, "preset", "veryfast", 0);
+    // 入力の順に、遅れなく出す（先読みで出力が遅れると、同一フレームの印と順が合わなくなる。設計 8.4 章）
+    av_dict_set(&opts, "tune", "zerolatency", 0);
     av_dict_set(&opts, "x264-params",
                 "cabac=0:bframes=0:keyint=30:min-keyint=30:scenecut=0:ref=1:"
                 "nal-hrd=none:repeat-headers=0", 0);

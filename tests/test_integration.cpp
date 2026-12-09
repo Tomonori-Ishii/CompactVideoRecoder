@@ -187,3 +187,151 @@ TEST_CASE("結合: 合成の録画を多重化し、ffprobe で検査する（de
     fs::remove_all(base, ec);
 #endif
 }
+
+namespace {
+
+// コマンドの標準出力を全行返す
+std::vector<std::string> runLines(const std::string& cmd) {
+    std::vector<std::string> lines;
+    FILE* pipe = popen((cmd + " 2>/dev/null").c_str(), "r");
+    if (!pipe) return lines;
+    std::string cur;
+    int c = 0;
+    while ((c = std::fgetc(pipe)) != EOF) {
+        if (c == '\n') {
+            lines.push_back(cur);
+            cur.clear();
+        } else {
+            cur.push_back(static_cast<char>(c));
+        }
+    }
+    if (!cur.empty()) lines.push_back(cur);
+    pclose(pipe);
+    return lines;
+}
+
+}  // namespace
+
+TEST_CASE("結合: 同一フレームの印を多重化すると、スキップの P スライスが同じ画面になる（design.md 8.4 章）") {
+#ifdef VR_NO_FFPROBE
+    std::printf("  (ffprobe が無いため、この検査は省略)\n");
+#else
+    namespace fs = std::filesystem;
+    const fs::path base = fs::temp_directory_path() / ("vr_skip_" + std::to_string(getpid()));
+    const fs::path segDir = base / "rec";
+    const fs::path partial = base / "out.mp4.partial";
+    const fs::path mp4 = base / "out.mp4";
+    std::error_code ec;
+    fs::create_directories(segDir, ec);
+
+    const int fps = vr::config::kVideoFps;
+    const int step = vr::config::kTickRate / fps;
+    // 画面の内容の番号。前と同じ番号のフレームは同一フレーム（印だけを書く）
+    const std::vector<int> content = {0, 1, 2, 2, 2, 3, 4, 5, 5, 6, 7, 8};
+    const int frames = static_cast<int>(content.size());
+
+    std::string err;
+    auto h264 = vr::video::H264Encoder::open(vr::config::kVideoWidth, vr::config::kVideoHeight, fps,
+                                             vr::config::kVideoBitrate, err);
+    CHECK(h264 != nullptr);
+    if (!h264) {
+        fs::remove_all(base, ec);
+        return;
+    }
+    // 多重化には OpusHead も要る（音声は無し）
+    auto opus = vr::audio::OpusEncoder::open(vr::config::kAudioRate, vr::config::kAudioBitrate, err);
+    CHECK(opus != nullptr);
+    if (!opus) {
+        fs::remove_all(base, ec);
+        return;
+    }
+    vr::record::SegmentSink sink(segDir);
+    std::vector<vr::Record> configs;
+    vr::Record avcc;
+    avcc.type = vr::RecordType::Config;
+    avcc.data.push_back(1);
+    avcc.data.insert(avcc.data.end(), h264->extradata().begin(), h264->extradata().end());
+    vr::Record head;
+    head.type = vr::RecordType::Config;
+    head.data.push_back(2);
+    head.data.insert(head.data.end(), opus->extradata().begin(), opus->extradata().end());
+    configs.push_back(avcc);
+    configs.push_back(head);
+    sink.setConfig(configs);
+
+    std::vector<std::uint8_t> yuv(static_cast<std::size_t>(vr::config::kVideoWidth) * vr::config::kVideoHeight * 3 / 2);
+    std::vector<vr::video::EncodedPacket> packets;
+    std::int64_t tick = 0;
+    for (int f = 0; f < frames; ++f) {
+        CHECK(sink.selectForFrame(static_cast<std::uint64_t>(tick)));
+        if (f > 0 && content[static_cast<std::size_t>(f)] == content[static_cast<std::size_t>(f - 1)]) {
+            vr::Record rec;
+            rec.type = vr::RecordType::Repeat;
+            rec.timestamp = tick;
+            CHECK(sink.write(rec));
+        } else {
+            makeFrame(yuv, content[static_cast<std::size_t>(f)]);
+            packets.clear();
+            CHECK(h264->encode(yuv.data(), tick, packets));
+            for (auto& p : packets) {
+                vr::Record rec;
+                rec.type = vr::RecordType::Video;
+                rec.flags = p.keyframe ? vr::kFlagKeyframe : 0;
+                rec.timestamp = p.pts;
+                rec.data = std::move(p.data);
+                CHECK(sink.write(rec));
+            }
+        }
+        tick += step;
+    }
+    packets.clear();
+    CHECK(h264->flush(packets));
+    for (auto& p : packets) {
+        vr::Record rec;
+        rec.type = vr::RecordType::Video;
+        rec.flags = p.keyframe ? vr::kFlagKeyframe : 0;
+        rec.timestamp = p.pts;
+        rec.data = std::move(p.data);
+        CHECK(sink.write(rec));
+    }
+    CHECK(sink.close());
+
+    const auto mux = vr::record::muxToMp4(segDir, partial, [](double) {}, static_cast<std::uint64_t>(frames));
+    CHECK(mux.ok);
+    if (!mux.ok) {
+        std::printf("  mux error: %s\n", mux.error.c_str());
+        fs::remove_all(base, ec);
+        return;
+    }
+    fs::rename(partial, mp4, ec);
+    CHECK(!ec);
+
+    const std::string file = "'" + mp4.string() + "'";
+    CHECK_EQ(runCapture("ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames"
+                        " -of csv=p=0 " + file),
+             std::to_string(frames));
+    // 各フレームのハッシュ。同一フレームの位置では、直前のフレームと一致しなければならない
+    std::vector<std::string> md5;   // フレームの行（# で始まる見出しは除く）
+    for (auto& line : runLines("ffmpeg -v error -i " + file + " -f framemd5 -")) {
+        if (!line.empty() && line[0] != '#') md5.push_back(line);
+    }
+    CHECK_EQ(md5.size(), static_cast<std::size_t>(frames));
+    if (md5.size() == static_cast<std::size_t>(frames)) {
+        auto hashAt = [&](int f) {
+            const std::string& line = md5[static_cast<std::size_t>(f)];
+            return line.substr(line.rfind(',') + 1);
+        };
+        for (int f = 1; f < frames; ++f) {
+            const bool same = content[static_cast<std::size_t>(f)] == content[static_cast<std::size_t>(f - 1)];
+            if (same) {
+                CHECK_EQ(hashAt(f), hashAt(f - 1));
+            } else {
+                CHECK(hashAt(f) != hashAt(f - 1));
+            }
+        }
+    }
+    CHECK_EQ(runCapture("ffmpeg -v error -i " + file + " -f null - 2>&1 | head -1"), std::string(""));
+
+    fs::remove_all(base, ec);
+#endif
+}

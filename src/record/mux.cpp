@@ -1,5 +1,6 @@
 #include "record/mux.hpp"
 #include "strings.hpp"
+#include "video/skip_slice.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -87,6 +88,9 @@ MuxResult muxToMp4(const std::filesystem::path& dir, const std::filesystem::path
         result.error = text::kCodecConfigMissing;
         return result;
     }
+    // 同一フレームの印（REPEAT）を組むための値。avcC から読む
+    video::ParamSets params;
+    const bool haveParams = video::parseAvcC(avcc, params);
 
     // 2. mp4 を開き、2 本のストリームを作る。
     AVFormatContext* raw = nullptr;
@@ -161,6 +165,8 @@ MuxResult muxToMp4(const std::filesystem::path& dir, const std::filesystem::path
     std::optional<PendingVideo> pending;
     std::int64_t lastStep = config::kTickRate / config::kVideoFps;   // 最後のフレームの長さ（既定 10fps）
     std::uint64_t written = 0;
+    std::uint64_t picIndex = 0;      // 出力したピクチャの番号（スキップも数える）
+    std::uint64_t lastIdr = 0;       // 直前の IDR のピクチャ番号
     auto lastReport = std::chrono::steady_clock::now();
 
     auto emit = [&](const std::vector<std::uint8_t>& data, std::int64_t pts, bool key,
@@ -200,6 +206,25 @@ MuxResult muxToMp4(const std::filesystem::path& dir, const std::filesystem::path
         }
         Record rec;
         while (reader->next(rec)) {
+            if (rec.type == RecordType::Repeat) {
+                // 同一フレーム: 直前の参照を写す P スライスを組む（設計 8.4 章）
+                if (!haveParams) {
+                    result.error = std::string(text::kSegmentTruncated) + ": " + f.string();
+                    return result;
+                }
+                rec.type = RecordType::Video;
+                rec.flags = 0;
+                rec.data = video::makeSkipPicture(
+                    params, video::frameNumFor(picIndex, lastIdr, params.log2MaxFrameNum));
+                ++picIndex;
+            } else if (rec.type == RecordType::Video) {
+                if (haveParams) {
+                    if (rec.flags & kFlagKeyframe) lastIdr = picIndex;
+                    video::renumberFrames(rec.data, params,
+                                          video::frameNumFor(picIndex, lastIdr, params.log2MaxFrameNum));
+                    ++picIndex;
+                }
+            }
             if (rec.type != RecordType::Video && rec.type != RecordType::Audio) continue;
             if (rec.data.empty()) continue;
             if (rec.type == RecordType::Video) {

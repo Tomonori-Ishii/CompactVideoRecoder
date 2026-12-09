@@ -52,7 +52,7 @@
           "preferred": "OS ごと（platform/*.md）",
           "fallback": "libx264 (software, during recording)"
         },
-        "sameFrame": "REPEAT marker in recording; skip slice assembled at mux (open item C-1)"
+        "sameFrame": "REPEAT marker in recording; P_Skip slice assembled at mux"
       },
       "audio": {
         "channels": "mono",
@@ -1012,8 +1012,8 @@
       "id": "F-037",
       "title": "同じ画面のフレームは保存しない",
       "priority": "must",
-      "status": "deferred",
-      "acceptance": "第 1 版は、同じフレームも省かずにすべて符号化する（design.md 6.2 章）。同一フレームの判定（RepeatDetector、memcmp）は部品として実装し、単体テストで検査する。REPEAT の印とスキップスライスは後の版で扱う（C-1）。",
+      "status": "implemented",
+      "acceptance": "前と同じ画面は符号化せず REPEAT の印を残し、多重化で P_Skip のスライスを組む（design.md 6.2、8.4 章）。省略したフレームは直前と同じ画像にデコードされる（結合テスト）。SPS/PPS が読めない符号化器では全フレームを符号化する。",
       "design": "design.md 第8.4章",
       "verification": {
         "linux": {

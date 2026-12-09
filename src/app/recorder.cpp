@@ -27,6 +27,8 @@
 #include "storage/state_file.hpp"
 #include "video/h264_encoder.hpp"
 #include "video/letterbox.hpp"
+#include "video/repeat.hpp"
+#include "video/skip_slice.hpp"
 
 namespace vr {
 
@@ -98,6 +100,10 @@ void Recorder::Impl::videoLoop() {
     std::vector<std::uint8_t> bgra(srcBytes);
     std::vector<std::uint8_t> yuv(letterbox->frameBytes());
     std::vector<video::EncodedPacket> packets;
+    // 同一フレームの省略は、SPS と PPS が読める符号化器のときだけ使う
+    video::ParamSets ps;
+    const bool omitDuplicates = video::parseAvcC(h264->extradata(), ps);
+    RepeatDetector repeats;
 
     std::int64_t tick = 0;                    // 次のフレームの時刻（config::kTickRate の単位）
     std::uint64_t frameCount = 0;             // 符号化したフレームの数
@@ -168,22 +174,34 @@ void Recorder::Impl::videoLoop() {
             stopRequested = true;
             break;
         }
-        packets.clear();
-        if (!h264->encode(yuv.data(), tick, packets)) {
-            stopCause = 3;
-            stopRequested = true;
-            break;
-        }
-        for (auto& p : packets) {
+        // 前の時刻と同じ画面は符号化せず、印（REPEAT）だけを残す。多重化のときにスキップスライスを組む（設計 8.4 章）
+        if (omitDuplicates && repeats.isRepeat(yuv)) {
             Record rec;
-            rec.type = RecordType::Video;
-            rec.flags = p.keyframe ? kFlagKeyframe : 0;
-            rec.timestamp = p.pts;
-            rec.data = std::move(p.data);
+            rec.type = RecordType::Repeat;
+            rec.timestamp = tick;
             if (!sink->write(rec)) {
                 stopCause = 3;
                 stopRequested = true;
                 break;
+            }
+        } else {
+            packets.clear();
+            if (!h264->encode(yuv.data(), tick, packets)) {
+                stopCause = 3;
+                stopRequested = true;
+                break;
+            }
+            for (auto& p : packets) {
+                Record rec;
+                rec.type = RecordType::Video;
+                rec.flags = p.keyframe ? kFlagKeyframe : 0;
+                rec.timestamp = p.pts;
+                rec.data = std::move(p.data);
+                if (!sink->write(rec)) {
+                    stopCause = 3;
+                    stopRequested = true;
+                    break;
+                }
             }
         }
         tick += step;

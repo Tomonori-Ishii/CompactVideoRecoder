@@ -18,6 +18,7 @@ add_library(vr_core STATIC
   src/storage/state_file.cpp
   src/storage/cleanup.cpp
   src/video/repeat.cpp
+  src/video/skip_slice.cpp
 )
 target_include_directories(vr_core PUBLIC src)
 if(MSVC)
