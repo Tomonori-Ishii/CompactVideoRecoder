@@ -14,4 +14,4 @@
 ## 動作確認（この Linux 環境）
 - raylib 5.5 を静的ライブラリとしてビルドできた（`BUILD_EXAMPLES=OFF`、`BUILD_SHARED_LIBS=OFF`）。
 - raylib、miniaudio、raygui を 1 つのプログラムにリンクでき、`miniaudio` の初期化と、窓（292×80、非表示）の作成まで確認した。
-- この VM には GPU のドライバがないため、実行時は `LIBGL_ALWAYS_SOFTWARE=1` を付ける必要がある。付けないと、GLX のコンテキスト作成で失敗する。
+- Linux 版は `src/main.cpp` で `LIBGL_ALWAYS_SOFTWARE=1` を設定し、CPU 描画のみで動く（GPU は使わない）。この VM には GPU のドライバがなく、GLX のコンテキスト作成が失敗するため。mac / Windows 版は GPU が使えれば既定で GPU を使う。

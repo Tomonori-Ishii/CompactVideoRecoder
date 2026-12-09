@@ -2,6 +2,7 @@
 // 停止の処理（mp4 の作成）は別スレッドで行い、画面は止めない。
 
 #include <atomic>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <chrono>
@@ -79,6 +80,11 @@ std::string micLabel(const std::vector<vr::platform::InputDevice>& devices, std:
 }  // namespace
 
 int main() {
+#if defined(__linux__)
+    // Linux 版は CPU 描画のみ（GPU を使わない）。Mesa は OpenGL の初期化時にこの変数を読むため、
+    // InitWindow より前に設定する。mac / Windows 版は GPU が使えれば既定で GPU を使う。
+    setenv("LIBGL_ALWAYS_SOFTWARE", "1", 1);
+#endif
     // ALWAYS_RUN: 最小化中もループを止めない（録画中に最小化するため。raylib は既定では止める）
     SetConfigFlags(FLAG_WINDOW_UNDECORATED | FLAG_WINDOW_ALWAYS_RUN);
     InitWindow(vr::config::kWindowWidth, vr::config::kWindowHeight, "Video Recoder");
