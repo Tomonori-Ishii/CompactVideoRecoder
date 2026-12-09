@@ -3,6 +3,7 @@
 
 #include "app/errors.hpp"
 #include "app/format.hpp"
+#include "strings.hpp"
 #include "harness.hpp"
 
 TEST_CASE("経過時間の書式（F-007）") {
@@ -26,13 +27,13 @@ TEST_CASE("dB とバーの割合（F-008、F-009）") {
 
 TEST_CASE("エラーの文言（F-012、F-033）") {
     CHECK_EQ(vr::errorMessage(vr::RecorderError::MicDenied),
-             std::string("マイクの使用が許可されていません。OSやアプリのマイク設定を確認してください。"));
+             std::string(vr::text::kErrMicDenied));
     CHECK_EQ(vr::errorMessage(vr::RecorderError::NoMicDevices),
-             std::string("マイクが見つかりません。マイクを接続してください。"));
+             std::string(vr::text::kErrNoMicDevices));
     CHECK_EQ(vr::errorMessage(vr::RecorderError::CaptureDenied),
-             std::string("画面の録画が許可されていません。OSやアプリの画面収録の設定を確認してください。"));
+             std::string(vr::text::kErrCaptureDenied));
     CHECK_EQ(vr::errorMessage(vr::RecorderError::Other, "x"),
-             std::string("エラーが発生しました: x"));
+             std::string(vr::text::kErrOtherPrefix) + "x");
 }
 
 TEST_CASE("省略記号（UTF-8 の文字数で数える）") {

@@ -1,3 +1,4 @@
+#include "strings.hpp"
 #include "ui/draw.hpp"
 
 #include <algorithm>
@@ -122,7 +123,7 @@ void drawFrame(const Layout& l, const ViewModel& vm, Font font, TickerState& tic
     // マイク選択
     const Enablement en = enablementFor(vm.state);
     const float micAlpha = en.micSelect && vm.micAvailable ? 1.0f : 0.45f;
-    const std::string micLabel = vm.micAvailable ? vm.micName : "マイクが見つかりません";
+    const std::string micLabel = vm.micAvailable ? vm.micName : vr::text::kMicNotFound;
     drawText(font, fitToWidth(font, micLabel, kFontSize, l.mic.width), l.mic, kFontSize, withAlpha(p.text, micAlpha));
 
     // ボタン
@@ -144,7 +145,7 @@ void drawFrame(const Layout& l, const ViewModel& vm, Font font, TickerState& tic
     // メッセージ（保存完了はティッカー、それ以外は末尾を省略）
     std::string msg = vm.message;
     if (vm.saving) {
-        msg = "保存しています… " + std::to_string(static_cast<int>(std::round(vm.savingPercent))) + "%";
+        msg = std::string(vr::text::kSaving) + std::to_string(static_cast<int>(std::round(vm.savingPercent))) + "%";
     }
     const float msgSize = kFontSize;
     const Color msgColor = withAlpha(p.subtle, 1.0f);

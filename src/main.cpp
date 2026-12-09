@@ -106,7 +106,7 @@ int main() {
         cleanupThread = std::thread([&]() {
             cleanupResult = vr::cleanupRecordings(userDir);
             std::ofstream log(userDir / "recorder.log", std::ios::app);
-            log << vr::text::kLogStartupCleanup << cleanupResult.removed << vr::text::kLogKeptCount << cleanupResult.kept << vr::text::kLogCountUnit;
+            log << vr::text::kLogStartupCleanup << cleanupResult.removed << vr::text::kLogKeptCount << cleanupResult.kept << vr::text::kLogLineEnd;
             for (const auto& line : cleanupResult.log) log << "  " << line << "\n";
             cleanupDone = true;
         });
