@@ -4,7 +4,7 @@
 #include <atomic>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
+#include <iostream>
 #include <chrono>
 #include <cstdio>
 #include <string>
@@ -85,7 +85,7 @@ int main() {
     if (vr::platform::userDataDir(userDir) == vr::platform::Result::Ok) {
         cleanupThread = std::thread([&]() {
             cleanupResult = vr::cleanupRecordings(userDir);
-            std::ofstream log(userDir / "recorder.log", std::ios::app);
+            std::ostream& log = std::cerr;   // ログは stderr に出す（design.md 13 章）
             log << vr::text::kLogStartupCleanup << cleanupResult.removed << vr::text::kLogKeptCount << cleanupResult.kept << vr::text::kLogLineEnd;
             for (const auto& line : cleanupResult.log) log << "  " << line << "\n";
             cleanupDone = true;
