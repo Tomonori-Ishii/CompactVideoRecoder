@@ -38,6 +38,9 @@ public:
 // プライマリ画面の取得器を作る（OS ごとの実装）。
 std::unique_ptr<ScreenCapture> createScreenCapture();
 
+// マウスカーソルの画面上の位置（論理ピクセル）。窓を動かすときの基準にする。
+Result cursorScreenPosition(float& x, float& y);
+
 // 2. 音声デバイス
 struct InputDevice {
     std::string id;     // 以後の指定に使う ID（Linux は PulseAudio のデバイス名）

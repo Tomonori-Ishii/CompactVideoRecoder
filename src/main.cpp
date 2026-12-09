@@ -117,9 +117,11 @@ int main() {
     std::string message;
     bool messageIsSaved = false;
     double lastMicRefresh = GetTime();
-    // 窓の移動（ボタン以外を左ドラッグ）。grabOffset はボタンを押した位置（窓の内側の座標）
+    // 窓の移動（ボタン以外を左ドラッグ）。押した時の窓の位置とカーソルの位置を覚えておき、
+    // 動いた分だけ窓を動かす（カーソルは画面全体の座標で取る）
     bool dragging = false;
-    Vector2 grabOffset{0.0f, 0.0f};
+    Vector2 dragWinStart{0.0f, 0.0f};
+    Vector2 dragCursorStart{0.0f, 0.0f};
 
     // 停止の処理（別スレッド）
     std::thread stopThread;
@@ -169,18 +171,23 @@ int main() {
                 case vr::ui::Button::Mic: break;
             }
         }
-        // 窓の移動: ボタン以外を押したまま動かすと、押した位置をつかんだまま窓を動かす。
-        // 窓の位置 + 窓の中のマウス位置 = 画面上のマウス位置（窓が動いても合う）。
+        // 窓の移動
         if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !hit) {
-            dragging = true;
-            grabOffset = mouse;
+            float cx = 0.0f;
+            float cy = 0.0f;
+            dragging = vr::platform::cursorScreenPosition(cx, cy) == vr::platform::Result::Ok;
+            if (dragging) {
+                dragWinStart = GetWindowPosition();
+                dragCursorStart = Vector2{cx, cy};
+            }
         }
         if (dragging) {
-            if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
-                const Vector2 win = GetWindowPosition();
-                const Vector2 screenMouse{win.x + mouse.x, win.y + mouse.y};
-                SetWindowPosition(static_cast<int>(screenMouse.x - grabOffset.x),
-                                  static_cast<int>(screenMouse.y - grabOffset.y));
+            float cx = 0.0f;
+            float cy = 0.0f;
+            if (IsMouseButtonDown(MOUSE_BUTTON_LEFT) &&
+                vr::platform::cursorScreenPosition(cx, cy) == vr::platform::Result::Ok) {
+                SetWindowPosition(static_cast<int>(dragWinStart.x + cx - dragCursorStart.x),
+                                  static_cast<int>(dragWinStart.y + cy - dragCursorStart.y));
             } else {
                 dragging = false;
             }

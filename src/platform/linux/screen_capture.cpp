@@ -273,4 +273,23 @@ std::unique_ptr<ScreenCapture> createScreenCapture() {
     return std::make_unique<LinuxScreenCapture>();
 }
 
+Result cursorScreenPosition(float& x, float& y) {
+    // 接続は一度だけ開いて使い回す（毎フレーム開くと遅い）
+    static Display* dpy = XOpenDisplay(nullptr);
+    if (!dpy) return Result::Failed;
+    Window qRoot = 0;
+    Window qChild = 0;
+    int rootX = 0;
+    int rootY = 0;
+    int winX = 0;
+    int winY = 0;
+    unsigned int mask = 0;
+    if (!XQueryPointer(dpy, DefaultRootWindow(dpy), &qRoot, &qChild, &rootX, &rootY, &winX, &winY, &mask)) {
+        return Result::Failed;
+    }
+    x = static_cast<float>(rootX);
+    y = static_cast<float>(rootY);
+    return Result::Ok;
+}
+
 }  // namespace vr::platform
