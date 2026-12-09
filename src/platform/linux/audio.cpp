@@ -65,15 +65,21 @@ std::vector<InputDevice> listInputDevices() {
     return out;
 }
 
-Result findLoopbackTarget(LoopbackTarget& out) {
-    // 既定の出力先（sink）を pactl で問い合わせ、そのモニター入力を使う（O-4）。
+Result defaultSinkName(std::string& out) {
+    // 既定の出力先（sink）の名前を pactl で問い合わせる（O-4）
     FILE* pipe = popen("pactl get-default-sink 2>/dev/null", "r");
     if (!pipe) return Result::Failed;
     char buf[512] = {};
     const bool got = std::fgets(buf, sizeof buf, pipe) != nullptr;
     pclose(pipe);
-    const std::string sink = got ? trim(buf) : std::string();
-    if (sink.empty()) return Result::NotFound;
+    out = got ? trim(buf) : std::string();
+    return out.empty() ? Result::NotFound : Result::Ok;
+}
+
+Result findLoopbackTarget(LoopbackTarget& out) {
+    // 既定の出力先のモニター入力を使う（O-4）
+    std::string sink;
+    if (defaultSinkName(sink) != Result::Ok) return Result::NotFound;
 
     const std::string monitor = sink + ".monitor";
     AudioContext ctx;

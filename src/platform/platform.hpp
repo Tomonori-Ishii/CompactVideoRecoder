@@ -57,6 +57,8 @@ struct LoopbackTarget {
     bool useLoopbackApi;      // Windows: WASAPI ループバック。Linux は false
 };
 Result findLoopbackTarget(LoopbackTarget& out);
+// 既定の出力先（sink）の名前。録画中の切り替えの確認に使う。
+Result defaultSinkName(std::string& out);
 
 // 3. 保存先とファイル操作
 Result userDataDir(std::filesystem::path& out);

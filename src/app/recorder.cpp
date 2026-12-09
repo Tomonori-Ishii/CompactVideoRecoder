@@ -53,6 +53,9 @@ struct Recorder::Impl {
     audio::SampleRing speakerRing{static_cast<std::size_t>(config::kAudioRate) * 2};
     std::unique_ptr<audio::AudioCapture> mic;
     std::unique_ptr<audio::AudioCapture> speaker;
+    bool wantSpeaker = false;          // スピーカーを録るか（録画開始時の設定）
+    std::string speakerDevice;         // いま録っているモニターの ID（空なら無し）
+    void checkSpeakerSwitch();         // 既定の出力先が変わったら、モニターを開き直す（音声スレッド）
     std::unique_ptr<record::SegmentSink> sink;
     std::thread videoThread;
     std::thread audioThread;
@@ -149,6 +152,29 @@ void Recorder::Impl::videoLoop() {
     }
 }
 
+// 既定の出力先が変わっていたら、新しいモニターを開く。開けなければスピーカーは無し（マイクだけで録る）。
+void Recorder::Impl::checkSpeakerSwitch() {
+    std::string sink;
+    if (platform::defaultSinkName(sink) != platform::Result::Ok) return;
+    const std::string monitor = sink + ".monitor";
+    if (monitor == speakerDevice) return;
+
+    // 切り替えの前の音は捨てる（先に止めてから空にする）
+    if (speaker) speaker->stop();
+    speaker.reset();
+    speakerRing.clear();
+    speakerOk = false;
+    speakerDevice.clear();
+
+    int native = 0;
+    auto next = audio::AudioCapture::open(monitor, config::kAudioRate, speakerRing, native);
+    if (next && next->start()) {
+        speaker = std::move(next);
+        speakerDevice = monitor;
+        speakerOk = true;
+    }
+}
+
 void Recorder::Impl::audioLoop() {
     constexpr std::size_t kSamples = config::kOpusFrameSamples;
     std::vector<float> mic(kSamples), spk(kSamples), out(kSamples);
@@ -157,9 +183,15 @@ void Recorder::Impl::audioLoop() {
     auto next = Clock::now();
     const auto period = std::chrono::milliseconds(1000 * kSamples / config::kAudioRate);
 
+    auto nextSinkCheck = Clock::now();
+
     while (!stopRequested.load()) {
         next += period;
         std::this_thread::sleep_until(next);
+        if (wantSpeaker && Clock::now() >= nextSinkCheck) {
+            nextSinkCheck += std::chrono::seconds(1);
+            checkSpeakerSwitch();
+        }
         micRing.pop(mic.data(), kSamples);
         speakerRing.pop(spk.data(), kSamples);
         if (speakerRing.overflowed() || micRing.overflowed()) {
@@ -315,7 +347,8 @@ bool Recorder::start(const RecordOptions& options, RecorderError& err, std::stri
         }
     }
 
-    // スピーカー（取れなければマイクだけで録る）
+    // スピーカー（取れなければマイクだけで録る）。録画中に既定の出力先が変わったら、音声スレッドで開き直す
+    m.wantSpeaker = options.useSpeaker;
     if (options.useSpeaker) {
         platform::LoopbackTarget target{};
         if (platform::findLoopbackTarget(target) == platform::Result::Ok) {
@@ -323,6 +356,7 @@ bool Recorder::start(const RecordOptions& options, RecorderError& err, std::stri
             m.speaker = audio::AudioCapture::open(target.deviceId, config::kAudioRate, m.speakerRing, native);
             if (m.speaker && m.speaker->start()) {
                 m.speakerOk = true;
+                m.speakerDevice = target.deviceId;
             } else {
                 m.speaker.reset();
             }
