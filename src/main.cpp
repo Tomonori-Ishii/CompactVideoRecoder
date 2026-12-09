@@ -117,6 +117,9 @@ int main() {
     std::string message;
     bool messageIsSaved = false;
     double lastMicRefresh = GetTime();
+    // 窓の移動（ボタン以外を左ドラッグ）。grabOffset はボタンを押した位置（窓の内側の座標）
+    bool dragging = false;
+    Vector2 grabOffset{0.0f, 0.0f};
 
     // 停止の処理（別スレッド）
     std::thread stopThread;
@@ -164,6 +167,22 @@ int main() {
                 case vr::ui::Button::Stop: tooltip = "停止"; break;
                 case vr::ui::Button::Mute: tooltip = muted ? "ミュート解除" : "ミュート"; break;
                 case vr::ui::Button::Mic: break;
+            }
+        }
+        // 窓の移動: ボタン以外を押したまま動かすと、押した位置をつかんだまま窓を動かす。
+        // 窓の位置 + 窓の中のマウス位置 = 画面上のマウス位置（窓が動いても合う）。
+        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !hit) {
+            dragging = true;
+            grabOffset = mouse;
+        }
+        if (dragging) {
+            if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+                const Vector2 win = GetWindowPosition();
+                const Vector2 screenMouse{win.x + mouse.x, win.y + mouse.y};
+                SetWindowPosition(static_cast<int>(screenMouse.x - grabOffset.x),
+                                  static_cast<int>(screenMouse.y - grabOffset.y));
+            } else {
+                dragging = false;
             }
         }
         if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && hit) {
