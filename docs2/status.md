@@ -54,6 +54,7 @@
 - 映像の取得失敗: 録画中に表示のモードを小さくすると、以前は X のエラー（BadMatch）で既定の処理により終了していた（録画は残らず、表示もなし）。X のエラーで終了しないようにし、取得の失敗として 3 秒後に停止するよう直した（2026-12-10）。確認: 同じ操作で、アプリは終了せず「Failed to capture the screen.」を表示した。表示のモードは元に戻した。
 - 音声の溢れ: 音声の処理を一時的に 4 秒止めて（試験用の仕掛けを一時的に入れ、後で取り除いた）確認した。溢れで止まり、「Audio processing could not keep up, so recording was stopped.」を表示した。mp4 は作らず、状態は `failed`（2026-12-10）。
 - 多重化の失敗: 録画後の保存先（ダウンロード）を読み取り専用（555）にして停止した。mp4 は作らず、`.partial` は残らず、状態は `failed`、中間ファイルは残る（設計 4.2 章の手順 7）。表示は「Failed to create the mp4 file.」。標準エラーには「[error] stop: Failed to create the mp4 file. (Cannot open the output: Permission denied)」と出た（2026-12-10）。確認後、保存先のモードは 755 に戻し、テストの録画フォルダは削除した。
+- 既定の出力先の切り替え（O-4）: 録画中（約 3 秒後）に既定の出力先を、テスト用の仮想の出力先（null sink）へ変えた。録音の入力は、1 秒以内に旧モニターから新しい出力先のモニターへ差し替わった（`pactl list source-outputs` で確認）。その後に 1 kHz の音を新しい出力先へ流すと、録画の音量表示が -24 dB まで上がり、保存した mp4 の 26〜31 秒も約 -24 dB だった。元の出力先に戻し、テスト用の仮想の出力先と録画は削除した（2026-12-10）。
 - 空き容量の経路は、実機で試した（上の節）。表示の確認: 録画中の空き不足で止まった後、窓の下段に「Not enough free disk space, so recording was stopped. The recording was not saved.」の先頭（「…so recording was…」）だけが見えた。エラーは `…` で省略する仕様（第 6.4 章）のため、「The recording was not saved.」は見えない（2026-12-10）。音声の溢れの文言も、同様に途中まで。
 - 文言を短くした（2026-12-10）: 空き不足（開始）「Not enough disk space to start.」、空き不足（録画中と停止時）「Disk full. Recording not saved.」、音声の溢れ「Audio overflow. Recording not saved.」。録画中の空き不足で、窓の下段に全文が見えることを確認した。停止時の空き不足: 録画中は十分な空きがあり、停止の直前に 0.1 GiB まで減らした。mp4 は作らず、状態は `stopped-space`、表示は「Not enough free disk space, so recording was stopped. The recording was not saved.」（2026-12-10）。中間データは次の起動時に消える（設計 12 章）。
 
