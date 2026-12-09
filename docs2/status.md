@@ -58,10 +58,10 @@
 - 空き容量の経路は、実機で試した（上の節）。表示の確認: 録画中の空き不足で止まった後、窓の下段に「Not enough free disk space, so recording was stopped. The recording was not saved.」の先頭（「…so recording was…」）だけが見えた。エラーは `…` で省略する仕様（第 6.4 章）のため、「The recording was not saved.」は見えない（2026-12-10）。音声の溢れの文言も、同様に途中まで。
 - 文言を短くした（2026-12-10）: 空き不足（開始）「Not enough disk space to start.」、空き不足（録画中と停止時）「Disk full. Recording not saved.」、音声の溢れ「Audio overflow. Recording not saved.」。録画中の空き不足で、窓の下段に全文が見えることを確認した。停止時の空き不足: 録画中は十分な空きがあり、停止の直前に 0.1 GiB まで減らした。mp4 は作らず、状態は `stopped-space`、表示は「Not enough free disk space, so recording was stopped. The recording was not saved.」（2026-12-10）。中間データは次の起動時に消える（設計 12 章）。
 
-## 文字の大きさ（未確認）
+## 文字の大きさ（2026-12-10 確認）
 
-- 最下段の高さは 13px（`layout.cpp`）。文字 14px は高さより大きく、欠けて見える可能性がある。
-- 実機での見え方は未確認。Linux で「ほぼ見えない」と報告があったが、原因は特定していない。
+- 最下段の高さは 13px（`layout.cpp`）だが、文字は 14px。実機で最下段の文字（「Not enough disk space to start.」）を拡大して確認した。g や p の下端まで欠けずに見え、窓の中に収まった。
+- 以前「ほぼ見えない」と報告があった原因は、この確認では再現しなかった（画面の拡大率や、ツールチップが重なったことが原因だった可能性）。原因は特定していない。
 - 試したこと: 読み込みサイズを 22px に戻しても見え方は変わらなかった。CPU 描画（`LIBGL_ALWAYS_SOFTWARE=1`）を外す試験は、この VM では GPU がないため実施できなかった。
 
 ## 未確認（操作）
