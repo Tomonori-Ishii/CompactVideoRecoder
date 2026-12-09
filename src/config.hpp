@@ -20,8 +20,6 @@ inline constexpr int kSegmentTicks = 180 * kTickRate;   // 3 分
 inline constexpr int kIdrIntervalTicks = 3 * kTickRate;  // 3 秒ごとに I フレーム（同一フレームが続いても）
 inline constexpr int kMaxRecordingSeconds = 7200;    // 2 時間
 
-inline constexpr int kMeterIntervalMs = 50;
-inline constexpr int kTimerIntervalMs = 30;
 inline constexpr int kDiskCheckIntervalS = 10;
 
 inline constexpr std::uint64_t kGiB = 1024ull * 1024ull * 1024ull;
