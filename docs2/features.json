@@ -731,7 +731,7 @@
       "title": "録画ウィンドウを映像から除外する",
       "priority": "must",
       "status": "planned",
-      "acceptance": "Windows は WDA_EXCLUDEFROMCAPTURE を録画中だけ設定し、録画した映像に窓が映らない。Linux（X11）は録画中に窓を画面外へ移し、映像に窓が映らない（方式の是非は O-3）。",
+      "acceptance": "Windows は WDA_EXCLUDEFROMCAPTURE を録画中だけ設定し、録画した映像に窓が映らない。Linux（X11）は録画中に窓を最小化し（XIconifyWindow）、映像に窓が映らない。戻しは _NET_ACTIVE_WINDOW（タスクバーからの操作に相当）。",
       "design": "design.md 第7章・platform/*.md 第3章",
       "verification": {
         "linux": {
