@@ -266,7 +266,7 @@ int main() {
         vm.state = state;
         vm.muted = muted;
         vm.elapsedMs = state == vr::RecState::Recording || state == vr::RecState::Paused
-                           ? static_cast<std::int64_t>(recorder.framesRecorded()) * 100
+                           ? recorder.elapsedMs()
                            : 0;
         // 窓のタイトルに経過時間を出す（最小化中もタスクバーで見える）。秒単位で更新する
         {

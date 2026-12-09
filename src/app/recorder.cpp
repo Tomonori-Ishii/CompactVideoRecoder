@@ -39,6 +39,7 @@ struct Recorder::Impl {
     std::atomic<bool> paused{false};
     std::atomic<bool> muted{false};
     std::atomic<std::uint64_t> frames{0};
+    std::atomic<std::int64_t> ticks{0};     // 記録済みの時間（config::kTickRate の単位）
     std::atomic<int> fpsNow{10};           // いまの fps（CPU 監視で下がる）
     std::atomic<double> level{-60.0};
     std::atomic<bool> speakerOk{false};
@@ -117,6 +118,9 @@ void Recorder::Impl::videoLoop() {
 
     while (!stopRequested.load()) {
         next += period;
+        // 遅れた周期は取り戻さない（続けて取らない）。過ぎた時刻は飛ばし、次の時刻に 1 回だけ取る（設計 6.1 章）
+        const auto late = Clock::now();
+        while (next <= late) next += period;
         std::this_thread::sleep_until(next);
         if (paused.load()) {
             cpuSampleAt = Clock::now();   // 一時停止中の CPU は数えない
@@ -185,6 +189,7 @@ void Recorder::Impl::videoLoop() {
         tick += step;
         ++frameCount;
         frames = frameCount;
+        ticks = tick;
 
         // 10 秒ごとに空き容量を確かめる（design.md 9 章）
         if (Clock::now() - lastDiskCheck >= std::chrono::seconds(config::kDiskCheckIntervalS)) {
@@ -578,6 +583,10 @@ bool Recorder::stop(RecorderError& err, std::string& detail, std::filesystem::pa
 bool Recorder::isRecording() const { return impl_->running.load(); }
 bool Recorder::autoStopRequested() const { return impl_->running.load() && impl_->stopRequested.load(); }
 std::uint64_t Recorder::framesRecorded() const { return impl_->frames.load(); }
+
+std::int64_t Recorder::elapsedMs() const {
+    return impl_->ticks.load() * 1000 / config::kTickRate;
+}
 double Recorder::levelDb() const { return impl_->level.load(); }
 bool Recorder::speakerAvailable() const { return impl_->speakerOk.load(); }
 double Recorder::muxProgress() const { return impl_->muxProgress.load(); }

@@ -46,6 +46,8 @@ public:
     bool autoStopRequested() const;
     // 映像の記録済みフレーム数（時刻の基準は 1/10 秒）。
     std::uint64_t framesRecorded() const;
+    // 記録済みの映像の長さ（ミリ秒。一時停止の時間は含まない。fps が変わっても正しい）
+    std::int64_t elapsedMs() const;
     // 直近の音量（dB。-60〜0）。
     double levelDb() const;
     // スピーカーの音を取れているか（取れないときは画面に表示する）。
