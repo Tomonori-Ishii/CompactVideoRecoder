@@ -129,6 +129,7 @@ int main() {
     vr::RecState state = vr::RecState::Idle;
     std::vector<vr::platform::InputDevice> mics = vr::platform::listInputDevices();
     std::size_t micIndex = 0;
+    std::string recMicName;   // 録音中のマイクの表示名（切断中も、切断前の名前を出し続ける）
     bool muted = false;
     std::string message;
     bool messageIsSaved = false;
@@ -164,7 +165,8 @@ int main() {
         // マイクの一覧は約 1 秒ごとに更新する（録画中と一時停止中は選択を変えない）
         if (GetTime() - lastMicRefresh >= 1.0) {
             lastMicRefresh = GetTime();
-            if (state == vr::RecState::Idle) {
+            // 待機中と、マイクの切断中は一覧を更新する（切断中は、別のマイクを選べるように）
+            if (state == vr::RecState::Idle || recorder.micLost()) {
                 mics = vr::platform::listInputDevices();
                 if (micIndex >= mics.size()) micIndex = 0;
             }
@@ -215,6 +217,7 @@ int main() {
                     if (en.start && cleanupDone.load()) {
                         vr::RecordOptions opt;
                         if (!mics.empty()) opt.micId = mics[micIndex % mics.size()].id;
+                        recMicName = micLabel(mics, micIndex);
                         opt.useMic = !mics.empty();
                         vr::RecorderError err{};
                         std::string detail;
@@ -251,8 +254,13 @@ int main() {
                     }
                     break;
                 case vr::ui::Button::Mic:
-                    if (en.micSelect && !mics.empty()) {
+                    // 録画中は切り替えない。ただし、マイクが切断中は別のマイクを選べる
+                    if (!mics.empty() && (en.micSelect || (recorder.isRecording() && recorder.micLost()))) {
                         micIndex = (micIndex + 1) % mics.size();
+                        if (recorder.isRecording() && !mics.empty()) {
+                            recorder.requestMic(mics[micIndex].id);
+                            recMicName = micLabel(mics, micIndex);
+                        }
                     }
                     break;
             }
@@ -307,7 +315,10 @@ int main() {
         const bool live = state == vr::RecState::Recording;
         vm.db = live ? recorder.levelDb() : -60.0;
         vm.micAvailable = !mics.empty();
-        vm.micName = micLabel(mics, micIndex);
+        // 録画中と一時停止中は、録音に使っているマイクの名前を出す
+        vm.micName = (state == vr::RecState::Recording || state == vr::RecState::Paused) && !recMicName.empty()
+                         ? recMicName
+                         : micLabel(mics, micIndex);
         vm.speakerOk = recorder.speakerAvailable();
         vm.saving = state == vr::RecState::Stopping;
         vm.savingPercent = recorder.muxProgress() * 100.0;
@@ -315,6 +326,11 @@ int main() {
         vm.message = message;
         if (live && message.empty() && !vm.speakerOk) {
             vm.message = "スピーカーの音を取得できません";
+        }
+        // マイクの切断は英語で表示する（無音のまま録り続けていることを示す）
+        if (recorder.isRecording() && recorder.micLost()) {
+            vm.message = "Microphone disconnected";
+            vm.messageIsSaved = false;
         }
         vm.lightTheme = vr::platform::prefersLightTheme();
 

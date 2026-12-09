@@ -1,5 +1,6 @@
 #include "audio/capture.hpp"
 
+#include <chrono>
 #include <cstring>
 
 #include "miniaudio.h"
@@ -10,6 +11,7 @@ struct AudioCapture::Impl {
     ma_device device{};
     bool initialized = false;
     SampleRing* dest = nullptr;
+    std::atomic<std::int64_t> lastDataMs{0};   // 最後にデータが届いた時刻（steady_clock、ミリ秒）
 
     ~Impl() {
         if (initialized) ma_device_uninit(&device);
@@ -18,10 +20,17 @@ struct AudioCapture::Impl {
 
 namespace {
 
+std::int64_t nowMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
 void onData(ma_device* device, void*, const void* input, ma_uint32 frameCount) {
     auto* impl = static_cast<AudioCapture::Impl*>(device->pUserData);
     if (impl && impl->dest && input) {
         impl->dest->push(static_cast<const float*>(input), frameCount);
+        impl->lastDataMs = nowMs();
     }
 }
 
@@ -59,7 +68,12 @@ std::unique_ptr<AudioCapture> AudioCapture::open(const std::string& deviceId, in
 }
 
 bool AudioCapture::start() {
+    impl_->lastDataMs = nowMs();   // 開始直後は、まだデータが届いていなくても切断扱いにしない
     return ma_device_start(&impl_->device) == MA_SUCCESS;
+}
+
+std::int64_t AudioCapture::msSinceLastData() const {
+    return nowMs() - impl_->lastDataMs.load();
 }
 
 void AudioCapture::stop() {

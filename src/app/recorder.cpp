@@ -53,6 +53,12 @@ struct Recorder::Impl {
     audio::SampleRing speakerRing{static_cast<std::size_t>(config::kAudioRate) * 2};
     std::unique_ptr<audio::AudioCapture> mic;
     std::unique_ptr<audio::AudioCapture> speaker;
+    bool wantMic = false;                  // マイクを録るか（録画開始時の設定）
+    std::string micDevice;                 // いま録っているマイクの ID（音声スレッドだけが変える）
+    std::atomic<bool> micLost{false};      // マイクが切断された（無音で録り続け、画面に表示する）
+    std::mutex micReqMu;
+    std::string micRequest;                // 切断中に利用者が選んだマイク（空なら元のマイク）
+    void checkMic();                       // 切断の検出と、再接続・切り替え（音声スレッド）
     bool wantSpeaker = false;          // スピーカーを録るか（録画開始時の設定）
     std::string speakerDevice;         // いま録っているモニターの ID（空なら無し）
     void checkSpeakerSwitch();         // 既定の出力先が変わったら、モニターを開き直す（音声スレッド）
@@ -175,6 +181,45 @@ void Recorder::Impl::checkSpeakerSwitch() {
     }
 }
 
+// マイクの切断を見る。届かない時間が長ければ切断とみなし、無音で録り続ける。
+// 切断中は、同じマイクが戻ったら再開し、利用者が別のマイクを選んだらそれを開く。
+void Recorder::Impl::checkMic() {
+    constexpr std::int64_t kLostMs = 1500;
+    if (!micLost.load()) {
+        if (mic && mic->msSinceLastData() > kLostMs) {
+            mic->stop();
+            micLost = true;
+        }
+        return;
+    }
+    std::string request;
+    {
+        std::lock_guard<std::mutex> lock(micReqMu);
+        request = micRequest;
+    }
+    const std::string target = request.empty() ? micDevice : request;
+    bool present = false;
+    for (const auto& d : platform::listInputDevices()) {
+        if (d.id == target) {
+            present = true;
+            break;
+        }
+    }
+    if (!present) return;
+
+    mic.reset();
+    micRing.clear();
+    int native = 0;
+    auto next = audio::AudioCapture::open(target, config::kAudioRate, micRing, native);
+    if (next && next->start()) {
+        mic = std::move(next);
+        micDevice = target;
+        micLost = false;
+        std::lock_guard<std::mutex> lock(micReqMu);
+        if (micRequest == target) micRequest.clear();
+    }
+}
+
 void Recorder::Impl::audioLoop() {
     constexpr std::size_t kSamples = config::kOpusFrameSamples;
     std::vector<float> mic(kSamples), spk(kSamples), out(kSamples);
@@ -184,10 +229,15 @@ void Recorder::Impl::audioLoop() {
     const auto period = std::chrono::milliseconds(1000 * kSamples / config::kAudioRate);
 
     auto nextSinkCheck = Clock::now();
+    auto nextMicCheck = Clock::now();
 
     while (!stopRequested.load()) {
         next += period;
         std::this_thread::sleep_until(next);
+        if (wantMic && Clock::now() >= nextMicCheck) {
+            nextMicCheck += std::chrono::seconds(1);
+            checkMic();
+        }
         if (wantSpeaker && Clock::now() >= nextSinkCheck) {
             nextSinkCheck += std::chrono::seconds(1);
             checkSpeakerSwitch();
@@ -345,7 +395,9 @@ bool Recorder::start(const RecordOptions& options, RecorderError& err, std::stri
             detail.clear();
             return false;
         }
+        m.micDevice = micId;
     }
+    m.wantMic = options.useMic;
 
     // スピーカー（取れなければマイクだけで録る）。録画中に既定の出力先が変わったら、音声スレッドで開き直す
     m.wantSpeaker = options.useSpeaker;
@@ -379,6 +431,13 @@ bool Recorder::start(const RecordOptions& options, RecorderError& err, std::stri
 
 void Recorder::setPaused(bool paused) { impl_->paused = paused; }
 void Recorder::setMuted(bool muted) { impl_->muted = muted; }
+
+bool Recorder::micLost() const { return impl_->micLost.load(); }
+
+void Recorder::requestMic(const std::string& id) {
+    std::lock_guard<std::mutex> lock(impl_->micReqMu);
+    impl_->micRequest = id;
+}
 
 bool Recorder::stop(RecorderError& err, std::string& detail, std::filesystem::path& savedPath) {
     Impl& m = *impl_;

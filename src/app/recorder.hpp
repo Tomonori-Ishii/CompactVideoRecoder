@@ -32,6 +32,10 @@ public:
 
     void setPaused(bool paused);
     void setMuted(bool muted);
+    // マイクが切断されたか（録画中。切断中は無音で録り続ける）。
+    bool micLost() const;
+    // 切断中に、使うマイクを選ぶ（空なら元のマイク）。再接続は音声スレッドが行う。
+    void requestMic(const std::string& id);
 
     // 停止して mp4 を作る。成功なら savedPath に出力先を返す。
     bool stop(RecorderError& err, std::string& detail, std::filesystem::path& savedPath);
