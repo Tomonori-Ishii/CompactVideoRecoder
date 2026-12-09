@@ -172,11 +172,15 @@
 ### 4.2 停止のシーケンス
 
 1. 状態を `STOPPING` にし、各スレッドに停止を通知する（映像スレッド、音声スレッドの順）。
-2. `state.json` を `stopping` にし、`partialPath` を書く。
-3. 空き容量を確認する（第 9 章）。足りなければ mp4 を作らず、`stopped-space` として終える。
-4. 一時ファイルを先頭から読み、mp4 に多重化する（再符号化はしない）。進み具合を 0.5 秒ごとに画面へ反映する。
-5. 成功したら `.partial` を `.mp4` に変え、一時フォルダを削除する。`state.json` は `saved` にしてから削除する。
-6. 失敗したら `.partial` を削除し、中間ファイルは残す。`state.json` は `failed`。
+2. 残りの符号化データを書き出し、中間ファイルを閉じる。
+3. 録画中に異常が起きていたら（映像の取得失敗は `ERR_CAPTURE_FAILED`、書き込み失敗は `ERR_WRITE_FAILED`、音声の溢れは `ERR_AUDIO_OVERFLOW`）、mp4 を作らず、`state.json` を `failed` にして終える。中間ファイルは残し、次の起動で削除する（12 章）。
+4. 空き容量を確認する（第 9 章）。足りなければ mp4 を作らず、`state.json` を `stopped-space` にして終える。
+5. `state.json` を `stopping` にし、`partialPath` を書く。
+6. 一時ファイルを先頭から読み、mp4 に多重化する（再符号化はしない）。進み具合を 0.5 秒ごとに画面へ反映する。
+7. 多重化に失敗したら `.partial` を削除し、`state.json` を `failed` にする。中間ファイルは残す。
+8. 多重化に成功したら、`.partial` を `.mp4` に変える（rename）。
+9. rename に失敗したら、`.partial` を削除し、`state.json` を `failed` にする。中間ファイルは残す。エラーは `ERR_MUX_FAILED`（詳細は `Rename failed`）。
+10. rename に成功したら、`state.json` を `saved` にしてから一時フォルダを削除する。
 
 ---
 
@@ -471,7 +475,7 @@
 | 単体 | 同一フレームの判定（`RepeatDetector`、`memcmp`） | 固定のフレームで比べる | なし |
 | 単体 | 空き容量の判定（3 つの閾値） | 空き容量を引数で与える | なし |
 | 単体 | 結果コードの変換（`errorFromNative`） | 各 OS の既知の値で確認 | あり |
-| 結合 | 短い録画（合成した画面とサイン波の音声）の多重化 | `ffprobe` で検査（15.1 章） | なし |
+| 結合 | 短い録画（合成した画面とサイン波の音声）の多重化 | 自動（`tests/test_integration.cpp`。CTest から実行）。`ffprobe` で検査（15.1 章） | なし |
 | 手動 | 実機のマイク・スピーカー、窓の除外、ボタン操作 | OS ごとのチェックリスト | あり |
 
 ### 15.1 成果物の検査（ffprobe）
