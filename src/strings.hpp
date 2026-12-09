@@ -21,6 +21,7 @@ inline constexpr const char* kMicNotFound = "Microphone not found";
 inline constexpr const char* kSaving = "Saving... ";
 inline constexpr const char* kSaved = "Saved: ";            // 続けてファイルの場所を書く
 inline constexpr const char* kNoSpeaker = "Cannot capture the speaker audio";
+inline constexpr const char* kMicDisconnected = "Microphone disconnected";
 inline constexpr const char* kPausedSuffix = " (Paused)";   // ウィンドウのタイトルに付ける
 inline constexpr const char* kEllipsis = "…";
 
@@ -68,6 +69,9 @@ inline constexpr const char* kX264Missing = "libx264 is missing";
 inline constexpr const char* kX264OpenFailed = "Cannot open libx264";
 inline constexpr const char* kEncoderAllocFailed = "Failed to allocate the encoder";
 inline constexpr const char* kFrameBufferAllocFailed = "Failed to allocate the frame buffer";
+
+// 失敗の詳細をログに出すときの接頭辞（stderr）
+inline constexpr const char* kLogErrorPrefix = "[error] ";
 
 // 起動時の掃除（ログに出す）
 inline constexpr const char* kLogStartupCleanup = "Startup cleanup: removed ";

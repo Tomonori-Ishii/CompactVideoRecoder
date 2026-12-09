@@ -17,6 +17,7 @@
 #include <memory>
 
 #include "platform/platform.hpp"
+#include "strings.hpp"
 
 namespace vr::platform {
 
@@ -37,8 +38,6 @@ void installXErrorHandler() {
     }();
     (void)installed;
 }
-
-constexpr const char* kWindowTitle = "Video Recoder";
 
 struct Rect {
     int x;
@@ -231,7 +230,7 @@ public:
     Result setWindowExcluded(bool excluded) override {
         Display* dpy = XOpenDisplay(nullptr);
         if (!dpy) return Result::Failed;
-        const Window found = findWindowByTitle(dpy, DefaultRootWindow(dpy), kWindowTitle);
+        const Window found = findWindowByTitle(dpy, DefaultRootWindow(dpy), vr::text::kAppTitle);
         if (found == 0) {
             XCloseDisplay(dpy);
             return Result::NotFound;

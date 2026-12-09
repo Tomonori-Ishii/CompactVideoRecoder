@@ -49,7 +49,7 @@ std::string micLabel(const std::vector<vr::platform::InputDevice>& devices, std:
 
 // 失敗の詳細を stderr に出す（design.md 13 章）。画面には、その種別の文言だけを出す
 void logFailure(const char* where, vr::RecorderError err, const std::string& detail) {
-    std::cerr << "[error] " << where << ": " << vr::errorMessage(err, detail);
+    std::cerr << vr::text::kLogErrorPrefix << where << ": " << vr::errorMessage(err, detail);
     // 文言に詳細が入らない種別だけ、詳細を後ろに付ける
     const bool inMessage = err == vr::RecorderError::DiskStopped || err == vr::RecorderError::Other;
     if (!detail.empty() && !inMessage) std::cerr << " (" << detail << ")";
@@ -314,7 +314,7 @@ int main() {
         }
         // マイクの切断は英語で表示する（無音のまま録り続けていることを示す）
         if (recorder.isRecording() && recorder.micLost()) {
-            vm.message = "Microphone disconnected";
+            vm.message = vr::text::kMicDisconnected;
             vm.messageIsSaved = false;
         }
 
