@@ -139,7 +139,7 @@ pactl list short sources
 |---|---|
 | 権限（Flatpak などのサンドボックス） | `ERR_MIC_DENIED` |
 | デバイスが無い | `ERR_MIC_NOT_FOUND` |
-| 使用中（EBUSY 等） | `ERR_MIC_BUSY` |
+| 使用中（EBUSY 等）、開始されていない（`MA_DEVICE_NOT_STARTED`） | `ERR_MIC_BUSY` |
 | Wayland セッション | 起動時に「Wayland is not supported.」を表示し、開始を無効にする（開始の前に判定するため、エラーの変換は通らない） |
 | X11 の取得失敗 | `ERR_CAPTURE_FAILED` |
 
