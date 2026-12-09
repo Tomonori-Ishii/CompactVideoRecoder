@@ -1,140 +1,125 @@
-# jsVodeoRecoder   音声・画面レコーダー
+# Video Recoder
 
-AIによるコード生成の学習。
+画面（プライマリ画面）の映像と、マイク・スピーカーの音を、1 本の mp4 に録画する小さなデスクトップ向けのツールです。C++17 で作っています。
 
-Electron と React で作った、小さなデスクトップ向けの録画アプリです。全画面（プライマリ画面）の映像を mp4 に録画します。
+- 映像: H.264（libx264）、1920×1080、10fps（固定）、約 3Mbps
+- 音声: Opus（libopus）、48kHz、モノラル、128kbps。マイクとスピーカーの音を混ぜる
+- 保存先: Downloads フォルダ。ファイル名は `screen_YYYYMMDD_HHMMSS.mp4`（録画を開始した時刻）
+- 上限: 2 時間で自動的に止め、ここまでの分を保存する
+- 窓: 234×80 の枠なしの窓。ボタン以外の場所をドラッグすると動かせる
 
-- 映像: H.264、1920×1080、10fps（固定）、約 3Mbps（可変）
-- 音声: Opus、48kHz、モノラル、128kbps（マイクとスピーカーの音を混ぜる。下の「既知の制限」を参照）
-- 操作: ● 開始、❚❚ 一時停止、▶ 再開、■ 停止、マイクのミュート（録音中と一時停止中）。録画中は音量バーと dB 表示を見られる
-- 保存先: Downloads フォルダ（保存先のダイアログは出ない）
-- 上限: 2 時間で自動停止し、ここまでの分を保存する
-- 画面: 292×80 の固定サイズの小さな窓
+## 対応状況
 
-要件は [docs/requirements.md](docs/requirements.md)、設計の概要は [docs/screen-recording-design.md](docs/screen-recording-design.md)、詳細は [docs/design.md](docs/design.md) の 23〜26 章、設計判断は [docs/adr/README.md](docs/adr/README.md) にあります。機能の一覧と検証状況は [docs/features.json](docs/features.json) にあります。
+| OS | 状態 |
+|---|---|
+| Linux（X11） | 実装済み。この環境（X11 の VM）で確認 |
+| Wayland | 未対応。起動時に「Wayland is not supported.」と表示し、開始ボタンを無効にする |
+| Windows | 未実装（設計のみ） |
+| macOS | 未実装（設計のみ） |
 
-## 必要な環境
+## 必要なもの（Linux）
 
-- Node.js 22.12 以上（推奨。Electron 45 と依存パッケージの要件）
-- npm
-- マイク（録画に必須）
-- 画面収録の権限（OS の設定で、アプリに画面の収録を許可する。下の「権限」を参照）
-- 検証用に ffprobe（録画した mp4 の確認に使う。アプリ本体には含まれない）
+- CMake 3.20 以上、C++17 のコンパイラ（GCC 11 以上、または Clang 14 以上）、pkg-config
+- FFmpeg の開発用ライブラリ（libavcodec、libavformat、libswscale、libavutil）。**libx264 と libopus を含むビルド**であること
+- X11 の開発用ライブラリ（libX11、libXext、libXrandr）と、raylib が使う libXinerama、libXcursor、libXi
+- 音声: PulseAudio または PipeWire（`pactl` でスピーカーの音を取る）
+- マイク（録音に必要）
+- raylib 5.5 と miniaudio は、ビルド時に CMake が取得する（miniaudio は `third_party/` に同梱）。ビルドには、インターネット接続が要る
 
-対象 OS は Linux と Windows です。macOS は将来対応の予定です（画面収録の許可と説明文が必要）。検証は Linux でのみ行いました。
-
-## セットアップ
-
-```bash
-npm install
-```
-
-## 起動
-
-ビルドしてから Electron を起動します。
+Debian / Ubuntu では、例えば次のように入れます（パッケージ名は、ディストリビューションによって異なることがあります）。
 
 ```bash
-npm run start
+sudo apt install build-essential cmake pkg-config \
+  libavcodec-dev libavformat-dev libswscale-dev libavutil-dev \
+  libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
+  pulseaudio-utils
 ```
 
-画面だけをブラウザで確認するには、Vite の開発サーバーを使います。ただし、録画は Electron でしか動きません。
+libx264 と libopus が使えるかは、次のコマンドで確認できます。どちらも表示されれば、準備は整っています。
 
 ```bash
-npm run dev
+ffmpeg -hide_banner -encoders | grep -E "libx264|libopus"
 ```
+
+## ビルドと起動
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+./build/VideoRecoder
+```
+
+Linux では、アプリが描画を CPU で行うように、起動時に `LIBGL_ALWAYS_SOFTWARE=1` を設定します（GPU は使いません）。
+
+## テスト
+
+```bash
+cd build && ctest --output-on-failure
+```
+
+テストは、状態遷移、エラーの文言、保存形式、空き容量の判定、掃除、映像と音声の処理を確認します。実際の録画は、アプリを起動して操作し、結果の mp4 を `ffprobe` で確認します。
 
 ## 使い方
 
-1. 起動すると、マイクの許可を一度求められます。許可すると、マイク名が一覧に表示されます。
-2. 左下のプルダウンから、使いたいマイクを選びます（録画中は変えられません）。
-3. **●（開始）** を押すと録画が始まります。経過時間と音量バーが動きます。
-4. **❚❚（一時停止）** と **▶（再開）** で、一時停止と再開ができます。一時停止中の時間は録画に含まれません。
-5. **■（停止）** を押すと録画が終わり、mp4 が Downloads フォルダに保存されます。保存中は「保存しています… NN%」と進み具合が出ます。保存が終わると、保存先の絶対パスが表示されます。
+1. **●（開始）** を押すと録画が始まります。窓のタイトルに経過時間が出ます（例: `Video Recoder - 0:01:02.3`）。
+2. **❚❚（一時停止）** と **▶（再開）** で、一時停止と再開ができます。一時停止中の時間は録画に含まれません。
+3. **■（停止）** を押すと録画が終わり、mp4 を Downloads に作ります。保存中は `Saving... NN%` と進み具合が出ます。終わると `Saved: <保存先のパス>` が出ます。
+4. **マイクのミュート** は、録画中と一時停止中に使えます。
+5. マイク名をクリックすると、次の入力に切り替わります。録画中は切り替えられません（ただし、マイクが切断されている間は切り替えられます）。
+6. 起動時は、窓が作業領域（パネルを除いた画面）の左下に置かれます。
 
-ファイル名は `screen_YYYYMMDD_HHMMSS.mp4` で、録画を開始した時刻です。
+起動時に古い中間ファイルを掃除しています。掃除が終わるまで、開始ボタンは押せません。
 
-### 録画できない場合・録画が残らない場合
+### マイクの切断
 
-| 状況 | 動作 |
-|---|---|
-| 空き容量が 6GB 未満 | 録画を始めません（仮の値） |
-| 録画中に空き容量が不足 | 録画を止めます。mp4 は作りません。中間ファイルの場所を表示します。この録画は見られません |
-| 停止時の空き容量が足りない | mp4 は作りません。中間ファイルの場所を表示します |
-| mp4 の作成が途中で失敗 | 途中まで書いた mp4 を削除します。中間ファイルは次回起動時に削除します |
-| 録画中にアプリが終了（クラッシュ、電源断） | 中間ファイルは次回起動時に削除します。この録画は見られません |
+録画中にマイクが切断されると、録画は止まらず、無音で録り続けます。画面には `Microphone disconnected` と出ます。同じマイクが戻ると、自動で録音を再開します。別のマイクを選んで切り替えることもできます。
 
-録画を見られるのは、停止時に mp4 の作成が成功したときだけです。
+### 録画できない場合
 
-## 権限
+| 状況 | 表示 | 動作 |
+|---|---|---|
+| 空き容量が 6GB 未満 | `Not enough free disk space to start recording.` | 録画を始めません |
+| 録画中に空き容量が不足 | `Not enough free disk space, so recording was stopped. Saved part: …` | 録画を止めます。mp4 は作りません |
+| 停止時に空き容量が足りない | 上と同じ表示 | mp4 は作りません |
+| mp4 の作成に失敗 | `Failed to create the mp4 file.` | mp4 は作りません |
 
-- **マイク**: 録音に必要です。
-- **画面収録**: 画面を録画するために必要です。Windows は専用の許可が要りません。Linux は、環境によって OS の許可が出ることがあります。
-- アプリは、マイクと画面収録以外の権限を許可しません。
+mp4 が作られるのは、停止時の処理が成功したときだけです。中間ファイルは、次回の起動時に消えます。
 
-## 既知の制限
+## 制限
 
-- **Linux ではスピーカーの音が入りません（F-022）**: マイクの音だけを録音します。スピーカーの音を取る方法（PulseAudio の monitor など）は未決です。
-- **Linux では録画ウィンドウが映ります（F-027）**: 表示保護は Linux で効きません。映らないようにする方法は未決です。
-- **ビットレートが目標どおりにならないことがあります（F-024）**: ソフトウェア符号化（OpenH264）は、フレームスキップを有効にしないと、ビットレートを制御しません。
-- **繰り返しフレームが完全には一致しないことがあります（F-037）**: 原因（画面の小さな変化か、スキップフレームの残差か）は未確認です。
-- **ハードウェア符号化は、この環境では使えませんでした（F-036）**: CPU（ソフトウェア符号化）で録画します。ハードウェアの判定方法は未決です。
-- **空き容量の数値は仮の値です（F-035）**: 実機で測って決め直します。
-- 録画を見られるのは、停止時に mp4 の作成が成功したときだけです（上の表を参照）。
-- 再生機能、保存先の選択、画面の選択（プライマリ画面だけ）、fps の変更（既定の 10fps だけ）は、まだありません。
+- **Linux（X11）だけに対応しています。** Wayland では録画できません。
+- **画面は、プライマリ画面だけを録画します。**
+- **スピーカーの音は、既定の出力先（sink）のモニター入力から取ります。** 録画中に既定の出力先が変わると、取り込み先も変わります。
+- **停止と一時停止のボタンは、テストで完全には確認できていません。** 押す時間が短いと反応しないことがありました。
+- **ハードウェア符号化は使いません。** 符号化は libx264 で行います。
+- **CPU 使用率に応じて fps を下げる仕組みは、まだありません。** 計測では、10fps・20 秒の録画で、CPU 使用率は全コアの約 3.8% でした。
+- **フォントは、実行ファイルとは別に読み込みます。** フォントのファイルは、ビルド時のパス（`third_party/fonts/`）から読みます。実行ファイルを別の場所へ移すと、既定のフォントになります。
+- 再生機能、保存先の選択、画面の選択、fps の変更は、ありません。
 
-## 開発
+## 文書
 
-### テスト
-
-静的な検査（ソースの記述と設定値の確認）と、録画処理の単体テスト（Node.js の `node:test`）を実行します。
-
-```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements-dev.txt
-.venv/bin/python -m pytest -m "not build"
-```
-
-すべてのテスト（`npm run build` を含む）は、次のように実行します。
-
-```bash
-.venv/bin/python -m pytest
-```
-
-録画処理の単体テストだけを、直接実行することもできます。
-
-```bash
-node --test electron/recording/
-```
-
-実際の録画（Electron を起動して操作し、mp4 を `ffprobe` で確認する）は、[設計書 20 章](docs/design.md#20-再現手順) の手順で行います。
+- 設計書: [docs2/design.md](docs2/design.md)
+- Linux の設計: [docs2/platform/linux.md](docs2/platform/linux.md)
+- 実装の状況と決定: [docs2/status.md](docs2/status.md)
+- 機能の一覧: [docs2/features.json](docs2/features.json)
 
 ## フォルダ構成
 
 ```
 .
-├── electron/
-│   ├── main.cjs            メインプロセス（窓、権限、画面の取得、録画の開始・停止、保存、掃除）
-│   ├── preload.cjs         画面に公開する録画の API（決められたチャンネルだけ）
-│   └── recording/
-│       ├── format.cjs      中間ファイルのレコード形式
-│       ├── session.cjs     一時フォルダ、3 分単位のセグメント、state.json
-│       ├── policy.cjs      空き容量の判定
-│       ├── mux.cjs         一時ファイルから mp4 を作る（mp4-muxer を使う）
-│       ├── cleanup.cjs     起動時の掃除
-│       └── recording.test.cjs  単体テスト
+├── CMakeLists.txt
 ├── src/
-│   ├── main.jsx            React の起動
-│   ├── App.jsx             UI（経過時間、音量、マイク選択、ボタン、メッセージ）
-│   ├── App.css             スタイル（ライト・ダークテーマ対応）
-│   └── recorder.js         画面の取得、10fps、同じフレームの判定、符号化、音声の混合
-├── docs/
-│   ├── requirements.md     要件定義書
-│   ├── design.md           設計書（詳細）
-│   ├── screen-recording-design.md  画面録画の設計書（概要）
-│   ├── adr/                設計判断の記録（ADR）
-│   └── features.json       機能一覧と検証状況
-├── tests/                  pytest（静的な検査と単体テストの実行）
-├── index.html
-├── vite.config.js
-└── package.json
+│   ├── main.cpp            窓、操作、描画の呼び出し
+│   ├── config.hpp          録画の定数（解像度、fps、ビットレート、容量の上限など）
+│   ├── strings.hpp         画面とログの文字列（英語）
+│   ├── app/                録画の状態、エラー、録画の流れ
+│   ├── audio/              マイクとスピーカーの取り込み、混合、Opus 符号化
+│   ├── video/              画面の縮小、H.264 符号化
+│   ├── record/             セグメント、mp4 の作成
+│   ├── storage/            保存先、空き容量、state.json、掃除
+│   ├── platform/           OS 固有の処理（Linux は X11、PulseAudio）
+│   └── ui/                 画面の配置と描画（raylib）
+├── tests/                  単体テスト（vr_tests）と、確認用のプログラム
+├── third_party/            miniaudio、フォント（Lato のサブセット）、ライセンス
+└── docs2/                  設計書、OS ごとの設計、機能の一覧、実装の状況
 ```
