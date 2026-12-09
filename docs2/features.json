@@ -13,7 +13,7 @@
   "target": {
     "language": "C++17（macOS の画面取得の層のみ Objective-C++）",
     "build": "CMake 3.20+",
-    "ui": "raylib 5.5 + raygui 4.0 (all OS)",
+    "ui": "raylib 5.5 (all OS)",
     "audioCapture": "miniaudio 0.11",
     "encoding": "FFmpeg (libavcodec, libavformat, libswscale) with libx264 and libopus",
     "targetOS": {
@@ -68,7 +68,7 @@
       "limits": {
         "maxDurationHours": 2,
         "segmentMinutes": 3,
-        "segmentFrames": 1800
+        "segmentTicks": 7200
       },
       "screen": "primary (fixed)",
       "capture": "OS ごと（platform/*.md）",
@@ -94,10 +94,10 @@
       },
       "playability": "viewable only when stop-time mux succeeds; partial mp4 (.partial) is deleted on failure or abnormal exit"
     },
-    "tests": "GoogleTest 1.15 (run via CTest)"
+    "tests": "簡易ハーネス tests/harness.hpp (run via CTest)"
   },
   "verificationMethods": {
-    "unit": "GoogleTest unit tests (common: time format, dB, file name, error mapping, segment round-trip, state file, disk threshold, memcmp repeat detection, skip slice bits; per OS: native error conversion)",
+    "unit": "簡易ハーネスによる単体テスト (common: time format, dB, file name, error mapping, segment round-trip, state file, disk threshold, RepeatDetector (memcmp), pacing; per OS: native error conversion)",
     "integration": "Synthetic screen and sine-wave audio recorded, muxed, then checked with ffprobe (per OS)",
     "manual": "Real microphone, speaker loopback, window exclusion, button operation (checklist per OS)",
     "performance": "CPU usage during recording measured and recorded (10% target, per OS)"
@@ -814,7 +814,7 @@
       "title": "3 分単位で一時ファイルに書き出す",
       "priority": "must",
       "status": "planned",
-      "acceptance": "映像 1800 フレーム（3 分）ごとに、セグメントファイル（seg-NNNN.bin）へ切り替えて書き出す。フレームごとのファイルは作らない。メモリ上の符号化データが 3 分分を超えない。保存完了後に一時フォルダを削除する。",
+      "acceptance": "映像の時刻が 3 分ごとに、セグメントファイル（seg-NNNN.bin）へ切り替えて書き出す。フレームごとのファイルは作らない。メモリ上の符号化データが 3 分分を超えない。保存完了後に一時フォルダを削除する。",
       "design": "design.md 第10章",
       "verification": {
         "linux": {
