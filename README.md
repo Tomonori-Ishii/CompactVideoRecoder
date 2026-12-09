@@ -79,8 +79,8 @@ cd build && ctest --output-on-failure
 | 状況 | 表示 | 動作 |
 |---|---|---|
 | 空き容量が 6GB 未満 | `Not enough free disk space to start recording.` | 録画を始めません |
-| 録画中に空き容量が不足 | `Not enough free disk space, so recording was stopped. Saved part: …` | 録画を止めます。mp4 は作りません |
-| 停止時に空き容量が足りない | 上と同じ表示 | mp4 は作りません |
+| 録画中に空き容量が不足 | `Not enough free disk space, so recording was stopped. The recording was not saved.` | 録画を止めます。mp4 は作りません。録画は残りません |
+| 停止時に空き容量が足りない | 上と同じ表示 | mp4 は作りません。録画は残りません |
 | mp4 の作成に失敗 | `Failed to create the mp4 file.` | mp4 は作りません |
 
 mp4 が作られるのは、停止時の処理が成功したときだけです。中間ファイルは、次回の起動時に消えます。

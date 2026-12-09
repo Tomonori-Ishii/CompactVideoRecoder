@@ -563,7 +563,7 @@ bool Recorder::stop(RecorderError& err, std::string& detail, std::filesystem::pa
     if (cause == 1 || !enoughSpace) {
         m.saveState("stopped-space", std::nullopt);
         err = RecorderError::DiskStopped;
-        detail = m.downloads.string();
+        detail.clear();
         return false;
     }
 

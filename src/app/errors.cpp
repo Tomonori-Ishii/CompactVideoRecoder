@@ -27,7 +27,7 @@ std::string errorMessage(RecorderError error, const std::string& detail) {
         case RecorderError::DiskStart:
             return text::kErrDiskStart;
         case RecorderError::DiskStopped:
-            return text::kErrDiskStoppedPrefix + detail;
+            return text::kErrDiskStopped;
         case RecorderError::MuxFailed:
             return text::kErrMuxFailed;
         case RecorderError::WriteFailed:

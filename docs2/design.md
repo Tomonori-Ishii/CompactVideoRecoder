@@ -97,7 +97,7 @@
 | マイクが使用中・読めない | Cannot use the microphone. Check that no other app is using it. |
 | 画面の取得ができない | Screen recording is denied. Check the screen recording settings of the OS or the app. |
 | 空き容量が足りない（開始時） | Not enough free disk space to start recording. |
-| 空き容量不足で停止 | Not enough free disk space, so recording was stopped. Saved part: <パス> |
+| 空き容量不足で停止 | Not enough free disk space, so recording was stopped. The recording was not saved. |
 | 保存中 | Saving... NN% |
 | 保存完了 | Saved: <絶対パス> |
 | その他 | An error occurred: <詳細> |
@@ -314,8 +314,8 @@
 | 判定 | 条件 | 動作 |
 |---|---|---|
 | 録画の開始前 | 空き ≥ 6 GiB（userData の場所） | 足りなければ `ERR_DISK_START`。録画を始めない |
-| 録画中（10 秒ごと） | 空き < 現在の中間データ＋0.5 GiB | 録画を止める。mp4 は作らない。`stopped-space` |
-| 停止時 | 空き ≥ 中間データ＋0.2 GiB（Downloads の場所） | 足りれば mp4 を作る。足りなければ作らず、中間ファイルを残す |
+| 録画中（10 秒ごと） | 空き < 現在の中間データ＋0.5 GiB | 録画を止める。mp4 は作らない。`stopped-space`。録画は残らない（12 章で次の起動時に消す） |
+| 停止時 | 空き ≥ 中間データ＋0.2 GiB（Downloads の場所） | 足りれば mp4 を作る。足りなければ作らず、中間ファイルを残す（残しても 12 章で次の起動時に消すため、録画は残らない） |
 
 - 空き容量の取得は OS の API（第 17 章）。
 - 数値は既存版の仮の値を引き継ぐ。実測して決め直す（未決 C-2）。
@@ -418,7 +418,7 @@
 |---|---|
 | `recording` | 削除（異常終了） |
 | `stopping` | 削除（異常終了）。`partialPath` の `.partial` も削除する（状態に関係なく、`partialPath` が書かれていれば削除する） |
-| `stopped-space` | 削除 |
+| `stopped-space` | 削除（録画は残らない。停止の表示も「保存されていない」と出す） |
 | `failed` | 削除 |
 | `saved` | 削除 |
 | 読めない | 削除せず、ログに残す |
