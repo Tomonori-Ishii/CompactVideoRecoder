@@ -12,6 +12,7 @@
 
 #include <unistd.h>
 
+#include <atomic>
 #include <cstring>
 #include <memory>
 
@@ -20,6 +21,22 @@
 namespace vr::platform {
 
 namespace {
+
+// X のエラーで既定の処理（プロセスの終了）にしない。取得のエラーは、取得の失敗として扱う（設計 13 章）
+std::atomic<unsigned long> gXErrorCount{0};
+
+int onXError(Display*, XErrorEvent*) {
+    gXErrorCount.fetch_add(1);
+    return 0;
+}
+
+void installXErrorHandler() {
+    static const bool installed = [] {
+        XSetErrorHandler(onXError);
+        return true;
+    }();
+    (void)installed;
+}
 
 constexpr const char* kWindowTitle = "Video Recoder";
 
@@ -173,6 +190,7 @@ public:
         close();
         dpy_ = XOpenDisplay(nullptr);
         if (!dpy_) return Result::Denied;   // DISPLAY が無い、または Wayland（対象外）
+        installXErrorHandler();
         rect_ = primaryRect(dpy_);
         if (XShmQueryExtension(dpy_)) {
             useShm_ = setupShm();
@@ -188,12 +206,21 @@ public:
         if (bytes < static_cast<std::size_t>(widthPx) * heightPx * 4) return Result::Failed;
         const Window root = DefaultRootWindow(dpy_);
 
+        // X のエラーは非同期に届くため、取得の後で XSync して、この取得のエラーが増えたかを見る
+        const unsigned long errorsBefore = gXErrorCount.load();
         if (useShm_ && image_) {
-            if (!XShmGetImage(dpy_, root, image_, rect_.x, rect_.y, AllPlanes)) return Result::Failed;
+            const bool sent = XShmGetImage(dpy_, root, image_, rect_.x, rect_.y, AllPlanes);
+            XSync(dpy_, False);
+            if (!sent || gXErrorCount.load() != errorsBefore) return Result::Failed;
             return convertToBgra(image_, dst, widthPx, heightPx) ? Result::Ok : Result::Failed;
         }
         XImage* img = XGetImage(dpy_, root, rect_.x, rect_.y, rect_.w, rect_.h, AllPlanes, ZPixmap);
+        XSync(dpy_, False);
         if (!img) return Result::Failed;
+        if (gXErrorCount.load() != errorsBefore) {
+            XDestroyImage(img);
+            return Result::Failed;
+        }
         const bool ok = convertToBgra(img, dst, widthPx, heightPx);
         XDestroyImage(img);
         return ok ? Result::Ok : Result::Failed;

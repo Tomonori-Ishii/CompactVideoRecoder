@@ -141,7 +141,7 @@ pactl list short sources
 | デバイスが無い | `ERR_MIC_NOT_FOUND` |
 | 使用中（EBUSY 等）、開始されていない（`MA_DEVICE_NOT_STARTED`） | `ERR_MIC_BUSY` |
 | Wayland セッション | 起動時に「Wayland is not supported.」を表示し、開始を無効にする（開始の前に判定するため、エラーの変換は通らない） |
-| X11 の取得失敗 | `ERR_CAPTURE_FAILED` |
+| X11 の取得失敗（取得の要求が失敗、または X のエラー。X のエラーで終了せず、取得の失敗として扱う。3 秒続くと停止） | `ERR_CAPTURE_FAILED` |
 
 ---
 
