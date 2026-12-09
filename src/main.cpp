@@ -132,6 +132,7 @@ int main() {
     bool muted = false;
     std::string message;
     bool messageIsSaved = false;
+    std::string lastTitle = "Video Recoder";
     double lastMicRefresh = GetTime();
     // 窓の移動（ボタン以外を左ドラッグ）。押した時の窓の位置とカーソルの位置を覚えておき、
     // 動いた分だけ窓を動かす（カーソルは画面全体の座標で取る）
@@ -287,6 +288,22 @@ int main() {
         vm.elapsedMs = state == vr::RecState::Recording || state == vr::RecState::Paused
                            ? static_cast<std::int64_t>(recorder.framesRecorded()) * 100
                            : 0;
+        // 窓のタイトルに経過時間を出す（最小化中もタスクバーで見える）。秒単位で更新する
+        {
+            std::string title = "Video Recoder";
+            if (state == vr::RecState::Recording || state == vr::RecState::Paused) {
+                const std::int64_t total = vm.elapsedMs / 1000;
+                char buf[32];
+                std::snprintf(buf, sizeof buf, " - %lld:%02lld:%02lld", static_cast<long long>(total / 3600),
+                              static_cast<long long>(total / 60 % 60), static_cast<long long>(total % 60));
+                title += buf;
+                if (state == vr::RecState::Paused) title += " 一時停止";
+            }
+            if (title != lastTitle) {
+                SetWindowTitle(title.c_str());
+                lastTitle = title;
+            }
+        }
         const bool live = state == vr::RecState::Recording;
         vm.db = live ? recorder.levelDb() : -60.0;
         vm.micAvailable = !mics.empty();

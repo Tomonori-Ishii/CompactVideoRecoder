@@ -103,7 +103,8 @@ bool convertToBgra(const XImage* img, std::uint8_t* dst, int w, int h) {
 Window findWindowByTitle(Display* dpy, Window w, const char* title) {
     char* name = nullptr;
     if (XFetchName(dpy, w, &name) && name) {
-        const bool match = std::strcmp(name, title) == 0;
+        // 録画中は窓のタイトルに経過時間が付くので、前方一致で探す
+        const bool match = std::strncmp(name, title, std::strlen(title)) == 0;
         XFree(name);
         if (match) return w;
     }
