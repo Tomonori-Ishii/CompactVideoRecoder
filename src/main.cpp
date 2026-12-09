@@ -88,12 +88,21 @@ int main() {
     // ALWAYS_RUN: 最小化中もループを止めない（録画中に最小化するため。raylib は既定では止める）
     SetConfigFlags(FLAG_WINDOW_UNDECORATED | FLAG_WINDOW_ALWAYS_RUN);
     InitWindow(vr::config::kWindowWidth, vr::config::kWindowHeight, "Video Recoder");
-    // 起動時の位置: 窓の左下を、いま窓がある画面の左下に合わせる（画面の全体の大きさで計算）
+    // 起動時の位置: 窓の左下を、作業領域（パネルを除いた画面）の左下に合わせる。
+    // 作業領域が分からない OS では、窓がいる画面の左下に合わせる。
     {
-        const int monitor = GetCurrentMonitor();
-        const Vector2 origin = GetMonitorPosition(monitor);
-        const int bottom = static_cast<int>(origin.y) + GetMonitorHeight(monitor);
-        SetWindowPosition(static_cast<int>(origin.x), bottom - GetScreenHeight());
+        int ax = 0;
+        int ay = 0;
+        int aw = 0;
+        int ah = 0;
+        if (vr::platform::workArea(ax, ay, aw, ah) == vr::platform::Result::Ok) {
+            SetWindowPosition(ax, ay + ah - GetScreenHeight());
+        } else {
+            const int monitor = GetCurrentMonitor();
+            const Vector2 origin = GetMonitorPosition(monitor);
+            const int bottom = static_cast<int>(origin.y) + GetMonitorHeight(monitor);
+            SetWindowPosition(static_cast<int>(origin.x), bottom - GetScreenHeight());
+        }
     }
     SetTargetFPS(60);
     const Font font = loadUiFont();

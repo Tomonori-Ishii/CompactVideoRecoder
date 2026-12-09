@@ -40,6 +40,8 @@ std::unique_ptr<ScreenCapture> createScreenCapture();
 
 // マウスカーソルの画面上の位置（論理ピクセル）。窓を動かすときの基準にする。
 Result cursorScreenPosition(float& x, float& y);
+// 作業領域（パネルを除いた画面の部分）。画面全体の座標。対応しない OS では Unsupported。
+Result workArea(int& x, int& y, int& w, int& h);
 
 // 2. 音声デバイス
 struct InputDevice {

@@ -5,6 +5,7 @@
 #include <sys/shm.h>
 
 #include <X11/Xlib.h>
+#include <X11/Xatom.h>
 #include <X11/Xutil.h>
 #include <X11/extensions/XShm.h>
 #include <X11/extensions/Xrandr.h>
@@ -290,6 +291,35 @@ Result cursorScreenPosition(float& x, float& y) {
     x = static_cast<float>(rootX);
     y = static_cast<float>(rootY);
     return Result::Ok;
+}
+
+Result workArea(int& x, int& y, int& w, int& h) {
+    Display* dpy = XOpenDisplay(nullptr);
+    if (!dpy) return Result::Failed;
+    const Atom prop = XInternAtom(dpy, "_NET_WORKAREA", True);
+    if (prop == None) {
+        XCloseDisplay(dpy);
+        return Result::Unsupported;
+    }
+    Atom type = 0;
+    int format = 0;
+    unsigned long count = 0;
+    unsigned long after = 0;
+    unsigned char* data = nullptr;
+    const int status = XGetWindowProperty(dpy, DefaultRootWindow(dpy), prop, 0, 4, False, XA_CARDINAL,
+                                          &type, &format, &count, &after, &data);
+    Result result = Result::Unsupported;
+    if (status == Success && data && format == 32 && count >= 4) {
+        const long* v = reinterpret_cast<const long*>(data);
+        x = static_cast<int>(v[0]);
+        y = static_cast<int>(v[1]);
+        w = static_cast<int>(v[2]);
+        h = static_cast<int>(v[3]);
+        result = Result::Ok;
+    }
+    if (data) XFree(data);
+    XCloseDisplay(dpy);
+    return result;
 }
 
 }  // namespace vr::platform
