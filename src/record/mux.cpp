@@ -109,6 +109,9 @@ MuxResult muxToMp4(const std::filesystem::path& dir, const std::filesystem::path
     vst->codecpar->height = config::kVideoHeight;
     vst->codecpar->format = AV_PIX_FMT_YUV420P;
     vst->codecpar->color_range = AVCOL_RANGE_MPEG;
+    vst->codecpar->color_space = AVCOL_SPC_SMPTE170M;
+    vst->codecpar->color_primaries = AVCOL_PRI_SMPTE170M;
+    vst->codecpar->color_trc = AVCOL_TRC_SMPTE170M;
     vst->codecpar->extradata = static_cast<std::uint8_t*>(av_mallocz(avcc.size() + AV_INPUT_BUFFER_PADDING_SIZE));
     if (!vst->codecpar->extradata) return result;
     std::memcpy(vst->codecpar->extradata, avcc.data(), avcc.size());

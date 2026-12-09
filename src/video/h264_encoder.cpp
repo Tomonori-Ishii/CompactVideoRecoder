@@ -77,6 +77,10 @@ std::unique_ptr<H264Encoder> H264Encoder::open(int width, int height, int fps, s
     c->height = height;
     c->pix_fmt = AV_PIX_FMT_YUV420P;
     c->color_range = AVCOL_RANGE_MPEG;          // リミテッドレンジ
+    // 色の情報（BT.601。libswscale の既定の変換と同じ）。VUI に書かれ、ffprobe で読める
+    c->colorspace = AVCOL_SPC_SMPTE170M;
+    c->color_primaries = AVCOL_PRI_SMPTE170M;
+    c->color_trc = AVCOL_TRC_SMPTE170M;
     c->sample_aspect_ratio = AVRational{1, 1};
     c->time_base = AVRational{1, fps};
     c->framerate = AVRational{fps, 1};
