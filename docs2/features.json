@@ -107,7 +107,7 @@
       "id": "F-001",
       "title": "録音を開始する",
       "priority": "must",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "開始で映像と音声の録画が始まる。録画中は経過時間が進み、開始ボタンは無効、一時停止と停止は有効になる。開始処理中や録画中の再入では二重に始まらない。",
       "design": "design.md 第4章",
       "verification": {
@@ -133,7 +133,7 @@
       "id": "F-002",
       "title": "一時停止する",
       "priority": "must",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "録画中の一時停止で映像と音声の記録を止める。経過時間は進まず、音量は 0% と -60.0 dB に戻る。ボタンは再開の表示になる。",
       "design": "design.md 第4章",
       "verification": {
@@ -159,7 +159,7 @@
       "id": "F-003",
       "title": "再開する",
       "priority": "must",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "一時停止からの再開で、同じ mp4 に続けて記録する。経過時間は一時停止の前の値から続けて進む。",
       "design": "design.md 第4章",
       "verification": {
@@ -185,7 +185,7 @@
       "id": "F-007",
       "title": "経過時間を 100ms 単位で表示する",
       "priority": "must",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "形式は h:mm:ss.t（t は 100ms の 1 桁、切り捨て）。例: 0:00:00.0、0:01:02.7。表示は約 30ms ごとに更新し、一時停止中は値が変わらない。値は記録済みのフレーム数 × 100ms から求める。",
       "design": "design.md 第2.2章",
       "verification": {
@@ -211,7 +211,7 @@
       "id": "F-008",
       "title": "音量をバーと dB で表示する",
       "priority": "must",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "録画中は混合した音声の音量を表示する。dB は -60.0 から 0.0 の範囲で小数点以下 1 桁。バーは (dB + 60) / 60 × 100 を 0〜100 に収めた値。約 50ms ごとに更新する。バーは灰色 1 色。",
       "design": "design.md 第2.3章",
       "verification": {
@@ -237,7 +237,7 @@
       "id": "F-009",
       "title": "一時停止中は音量を 0 にする",
       "priority": "must",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "一時停止に入ると、音量バーが 0%、dB が -60.0 dB に戻る。",
       "design": "design.md 第2.3章",
       "verification": {
@@ -263,8 +263,8 @@
       "id": "F-010",
       "title": "マイクを選択する",
       "priority": "must",
-      "status": "planned",
-      "acceptance": "利用できる入力デバイスを一覧に表示する。録画中と一時停止中は選択を変えられない。デバイスの接続・切断で一覧を更新する（約 1 秒ごとの列挙）。",
+      "status": "implemented",
+      "acceptance": "利用できる入力デバイスを列挙する。マイク名をクリックすると次の入力へ回る（一覧のプルダウンは出さない。決定: 2026-12-10）。録画中と一時停止中は選択を変えられない。ただし、マイクが切断中は別のマイクを選べる。デバイスの接続・切断で一覧を更新する（約 1 秒ごとの列挙）。",
       "design": "design.md 第2.4章",
       "verification": {
         "linux": {
@@ -289,7 +289,7 @@
       "id": "F-011",
       "title": "起動時に入力デバイスを列挙する",
       "priority": "should",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "起動時に入力デバイスを列挙し、デバイス名を表示する。名前がないものは「マイク N」（N は 1 から）と表示する。",
       "design": "design.md 第2.4章",
       "verification": {
@@ -320,7 +320,7 @@
       "id": "F-012",
       "title": "エラーを画面に表示する",
       "priority": "must",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "マイクの許可なし、見つからない、使用中のそれぞれで、既定の文言を 1 行で表示する。入りきらない部分は末尾を … で省略し、全文はツールチップで確認できる。デバイスが 1 つもないときは「マイクが見つかりません。マイクを接続してください。」を表示する。",
       "design": "design.md 第2.5章",
       "verification": {
@@ -346,8 +346,8 @@
       "id": "F-013",
       "title": "保存完了を画面に表示する",
       "priority": "should",
-      "status": "planned",
-      "acceptance": "保存中は「保存しています… NN%」、完了後は「保存しました: <絶対パス>」を表示する。絶対パスが幅に収まらないときは流す（F-038、ティッカー）。収まるときは流さない。録画中と一時停止中はメッセージを出さない（エラーを除く）。",
+      "status": "implemented",
+      "acceptance": "保存中は「Saving... NN%」、完了後は「Saved: <絶対パス>」を表示する。絶対パスが幅に収まらないときは流す（F-038、ティッカー）。収まるときは流さない。録画中と一時停止中はメッセージを出さない（エラーを除く）。",
       "design": "design.md 第2.5章・第6.4章",
       "verification": {
         "linux": {
@@ -372,7 +372,7 @@
       "id": "F-014",
       "title": "操作ボタンをアイコンで表示する",
       "priority": "must",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "開始は赤い円、一時停止は縦の 2 本線、再開は右向きの三角、停止は正方形、ミュートはマイクの図形（ミュート中は斜線）。各ボタンは 30×20px。各ボタンにツールチップを付ける。",
       "design": "design.md 第3.2章",
       "verification": {
@@ -403,7 +403,7 @@
       "id": "F-015",
       "title": "動作状態のラベルを表示しない",
       "priority": "must",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "「待機中」「録音中」「一時停止中」の文字は表示しない。状態はボタンの有効・無効と経過時間の動きで示す。",
       "design": "design.md 第1章",
       "verification": {
@@ -429,7 +429,7 @@
       "id": "F-016",
       "title": "ウィンドウを固定サイズにする",
       "priority": "must",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "内容の領域は 234×80（論理ピクセル）。リサイズ、最大化、全画面化はできない。すべての要素が収まり、スクロールは発生しない。Windows では DPI 倍率に合わせて実寸で描く。",
       "design": "design.md 第3.1章",
       "verification": {
@@ -460,7 +460,7 @@
       "id": "F-017",
       "title": "開始ボタンの連打を防ぐ",
       "priority": "should",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "開始処理の途中、または録画中に開始を押しても無視する。録画は二重に始まらない。",
       "design": "design.md 第2.1章",
       "verification": {
@@ -484,10 +484,10 @@
     },
     {
       "id": "F-018",
-      "title": "日本語で表示する",
+      "title": "英語で表示する",
       "priority": "should",
-      "status": "planned",
-      "acceptance": "画面の文言、ツールチップ、メッセージは英語。ウィンドウのタイトルは「Video Recoder」。表示フォントは英数字の TTF（Lato、SIL OFL 1.1）を third_party/fonts に置き、ビルド時のパスで読む。",
+      "status": "implemented",
+      "acceptance": "画面の文言、ツールチップ、メッセージは英語。ウィンドウのタイトルは「Video Recoder」。表示フォントは英数字の TTF（Lato のサブセット、SIL OFL 1.1）を third_party/fonts に置き、ビルド時に実行ファイルへ埋め込む。",
       "design": "design.md 第16章",
       "verification": {
         "linux": {
@@ -512,7 +512,7 @@
       "id": "F-019",
       "title": "停止処理の失敗に対応する",
       "priority": "should",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "停止処理（mp4 の作成、保存）が失敗したら、エラーを表示し、デバイスと符号化器を解放して待機中に戻る。次の録画を開始できる。",
       "design": "design.md 第4章",
       "verification": {
@@ -538,7 +538,7 @@
       "id": "F-020",
       "title": "一時停止・再開ボタンの連打を防ぐ",
       "priority": "should",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "一時停止・再開の処理中に同じボタンを押されても無視する。状態が食い違わない。処理後に次の操作を受け付ける。",
       "design": "design.md 第2.1章",
       "verification": {
@@ -564,7 +564,7 @@
       "id": "F-021",
       "title": "画面を録画する",
       "priority": "must",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "開始で映像と音声の録画が始まる。一時停止、再開、停止は映像と音声の両方に効く。停止で mp4 を Downloads に保存する。MP3 は出力しない。",
       "design": "design.md 第5章",
       "verification": {
@@ -590,7 +590,7 @@
       "id": "F-022",
       "title": "映像に音声を含める",
       "priority": "must",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "mp4 に音声トラックが 1 本あり、マイクの音とスピーカーの音の両方を含む。音声は Opus、48kHz、モノラル、128kbps。スピーカーの取得ができないときは、マイクだけで録画し、画面に通知する。",
       "design": "design.md 第8章",
       "verification": {
@@ -621,7 +621,7 @@
       "id": "F-023",
       "title": "映像を 10fps の CFR にする",
       "priority": "must",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "ffprobe で平均フレームレートが 10 と判定される。撮影が間に合わないフレームは落とし、複製や補間はしない。ただし CPU 上限（F-036）を超えそうなときは、フレームレートを下げてよい。",
       "design": "design.md 第6章",
       "verification": {
@@ -647,7 +647,7 @@
       "id": "F-024",
       "title": "映像の形式を H.264 の mp4 にする",
       "priority": "must",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "ffprobe でコーデック H.264（High 4.0）、解像度 1920×1080、ピクセル形式 yuv420p、ビットレートの目安 3Mbps。画面の縦横比が 16:9 でないときは、縦横比を保って収め、余白は黒にする。符号化は録画中に行い、停止時に再符号化しない。",
       "design": "design.md 第6.3章",
       "verification": {
@@ -673,7 +673,7 @@
       "id": "F-025",
       "title": "マウスカーソルを映像に含めない",
       "priority": "must",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "録画した映像にマウスカーソルが映らない（Windows は CAPTUREBLT を使わない、X11 は XGetImage 相当で取る）。",
       "design": "design.md 第6.1章",
       "verification": {
@@ -704,7 +704,7 @@
       "id": "F-026",
       "title": "一時停止中の映像と音声を記録しない",
       "priority": "must",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "一時停止の間は映像と音声を記録しない。再開すると停止していた時間を除いて続けて記録する。mp4 の長さが、一時停止を除いた経過時間と一致する（許容誤差 1 フレーム）。",
       "design": "design.md 第5章",
       "verification": {
@@ -730,7 +730,7 @@
       "id": "F-027",
       "title": "録画ウィンドウを映像から除外する",
       "priority": "must",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "Windows は WDA_EXCLUDEFROMCAPTURE を録画中だけ設定し、録画した映像に窓が映らない。Linux（X11）は録画中に窓を最小化し（XIconifyWindow）、映像に窓が映らない。戻しは _NET_ACTIVE_WINDOW（タスクバーからの操作に相当）。",
       "design": "design.md 第7章・platform/*.md 第3章",
       "verification": {
@@ -761,7 +761,7 @@
       "id": "F-028",
       "title": "プライマリ画面を録画する",
       "priority": "must",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "録画の対象はプライマリ画面の全体だけ。内部では表示 ID で保持する（画面選択 UI は作らない）。",
       "design": "design.md 第7章",
       "verification": {
@@ -787,7 +787,7 @@
       "id": "F-029",
       "title": "録画時間の上限を 2 時間にする",
       "priority": "must",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "録画時間が 7200 秒に達したら録画を自動で止め、ここまでの映像と音声を保存する。保存完了の表示と、上限に達したことを示すメッセージを出す。",
       "design": "design.md 第14章",
       "verification": {
@@ -813,7 +813,7 @@
       "id": "F-030",
       "title": "3 分単位で一時ファイルに書き出す",
       "priority": "must",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "映像の時刻が 3 分ごとに、セグメントファイル（seg-NNNN.bin）へ切り替えて書き出す。フレームごとのファイルは作らない。メモリ上の符号化データが 3 分分を超えない。保存完了後に一時フォルダを削除する。",
       "design": "design.md 第10章",
       "verification": {
@@ -839,7 +839,7 @@
       "id": "F-031",
       "title": "停止時に mp4 を作る",
       "priority": "must",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "停止時は一時ファイルのパケットを libavformat で mp4 に多重化する（再符号化しない）。作成は screen_<時刻>.mp4.partial に書き、完了したら .mp4 に変える。失敗したら .partial を削除し、中間ファイルは残す。",
       "design": "design.md 第11章",
       "verification": {
@@ -865,7 +865,7 @@
       "id": "F-032",
       "title": "映像のファイル名を付ける",
       "priority": "must",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "ファイル名は screen_YYYYMMDD_HHMMSS.mp4（録画開始時のローカル時刻）。一時停止と再開をしても変わらない。保存先は Downloads（Windows は既知フォルダの Downloads）。",
       "design": "design.md 第10章",
       "verification": {
@@ -896,8 +896,8 @@
       "id": "F-033",
       "title": "画面取得の失敗を検知し、エラーを表示する",
       "priority": "must",
-      "status": "planned",
-      "acceptance": "最初の画面取得が失敗したら「画面の録画が許可されていません。OSやアプリの画面収録の設定を確認してください。」を表示し、録画は始めない。録画中に 3 秒以上連続で失敗したら録画を止めてエラーを表示する。",
+      "status": "implemented",
+      "acceptance": "最初の画面取得が失敗したら「Screen recording is denied. Check the screen recording settings of the OS or the app.」を表示し、録画は始めない。録画中に 3 秒以上連続で失敗したら録画を止めてエラーを表示する。",
       "design": "design.md 第13章",
       "verification": {
         "linux": {
@@ -927,7 +927,7 @@
       "id": "F-034",
       "title": "フレームレートを設定値にする",
       "priority": "should",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "フレームレートの既定値は 10。1〜30 の範囲外の値は使わず、既定値に戻す。変更の手段（コマンドライン、メニュー）は範囲外。",
       "design": "design.md 第14章",
       "verification": {
@@ -953,7 +953,7 @@
       "id": "F-035",
       "title": "空き容量を確認する",
       "priority": "must",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "録画の開始前に空き容量が 6GB 以上であることを確認する（足りなければ開始しない）。録画中は 10 秒ごとに確認し、空き容量が中間データの大きさ＋0.5GB を下回ったら録画を止め、mp4 は作らず中間ファイルを残す。停止時は空き容量が中間データ＋0.2GB 以上のときだけ mp4 を作る。数値は仮。",
       "design": "design.md 第9章",
       "verification": {
@@ -979,8 +979,8 @@
       "id": "F-036",
       "title": "符号化をハードウェアで行い、使えないときは CPU で行う",
       "priority": "must",
-      "status": "planned",
-      "acceptance": "ハードウェア符号化器（h264_nvenc、h264_qsv、h264_amf、h264_mf の順）が開けるときはそれを使い、開けなければ libx264 で録画中に符号化する。使った符号化器の名前を録画ごとに state.json に記録する。CPU 使用率が 10% を超えそうなときは、フレームレートを下げる。",
+      "status": "deferred",
+      "acceptance": "第 1 版は HW 符号化を使わず、libx264 だけで符号化する（Linux の候補は空。linux.md 9 章）。使った符号化器の名前を録画ごとに state.json に記録する。CPU 使用率が 10% を超えそうなときは、フレームレートを下げる。HW 符号化器の候補（h264_nvenc、h264_qsv、h264_amf、h264_mf など）は後の版で追加する。",
       "design": "design.md 第6.3章",
       "verification": {
         "linux": {
@@ -1012,8 +1012,8 @@
       "id": "F-037",
       "title": "同じ画面のフレームは保存しない",
       "priority": "must",
-      "status": "planned",
-      "acceptance": "直前のフレームと縮小後の全プレーンが memcmp で一致するフレームは、符号化せず REPEAT の印だけを一時ファイルに残す。停止時の多重化で、その時刻にスキップスライス（全 MB P_Skip）を置く。組み立てを検証できないときは同じフレームも符号化する（C-1）。",
+      "status": "deferred",
+      "acceptance": "第 1 版は、同じフレームも省かずにすべて符号化する（design.md 6.2 章）。同一フレームの判定（RepeatDetector、memcmp）は部品として実装し、単体テストで検査する。REPEAT の印とスキップスライスは後の版で扱う（C-1）。",
       "design": "design.md 第8.4章",
       "verification": {
         "linux": {
@@ -1038,7 +1038,7 @@
       "id": "F-038",
       "title": "停止時の進み具合を表示する",
       "priority": "must",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "停止から mp4 を作るまで「保存しています… NN%」を約 0.5 秒ごとに更新する。割合は書いたフレーム数 ÷ 録画全体のフレーム数。完了したら保存完了の表示に変わる。",
       "design": "design.md 第11章",
       "verification": {
@@ -1064,7 +1064,7 @@
       "id": "F-039",
       "title": "空き容量不足で止めた録画の場所を案内し、次回起動時に掃除する",
       "priority": "must",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "空き容量が足りなくなって録画を止めたときは、中間フォルダの絶対パスを表示する。次回起動時に、前回の中間フォルダを削除する（その録画は見られない）。",
       "design": "design.md 第12章",
       "verification": {
@@ -1090,7 +1090,7 @@
       "id": "F-040",
       "title": "異常終了のときは中間ファイルを自動で削除する",
       "priority": "must",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "state.json が recording または stopping のまま残っていたら、次回起動時に中間フォルダを削除する（stopping の場合は partialPath の .partial も削除する）。state.json が読めないフォルダは削除せず、ログに残す。",
       "design": "design.md 第12章",
       "verification": {
@@ -1116,7 +1116,7 @@
       "id": "F-041",
       "title": "マイクをミュートする",
       "priority": "should",
-      "status": "planned",
+      "status": "implemented",
       "acceptance": "録画中と一時停止中にミュートボタンでマイクの音を無音にする。時間軸は保つ。スピーカーの音は変えない。録画を始めるたびに、ミュートは解除された状態で始まる。",
       "design": "design.md 第8章",
       "verification": {
@@ -1185,5 +1185,6 @@
       "status": "pending",
       "note": "未加入。配布（署名・公証）の前に、利用者本人の名義で加入が必要"
     }
-  ]
+  ],
+  "statusMeaning": "status は第 1 版（Linux）の実装状態。implemented: 実装済み、deferred: 第 1 版では実装しない（後の版で扱う）。Windows と macOS は未実装のため、verification の各 OS の項目で確認する。"
 }
