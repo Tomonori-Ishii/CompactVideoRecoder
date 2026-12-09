@@ -487,7 +487,7 @@
       "title": "日本語で表示する",
       "priority": "should",
       "status": "planned",
-      "acceptance": "画面の文言、ツールチップ、メッセージは日本語。ウィンドウのタイトルは「Video Recoder」。日本語フォントは実行ファイルに埋め込む（Noto Sans JP、SIL OFL 1.1）。",
+      "acceptance": "画面の文言、ツールチップ、メッセージは英語。ウィンドウのタイトルは「Video Recoder」。表示フォントは英数字の TTF（Lato、SIL OFL 1.1）を third_party/fonts に置き、ビルド時のパスで読む。",
       "design": "design.md 第16章",
       "verification": {
         "linux": {

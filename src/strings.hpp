@@ -1,7 +1,6 @@
 #pragma once
 
 // 画面、ログに出す文字列の定義。文言はこのファイルだけで変える。
-// kFontTexts は、フォントに入れる文字の範囲を決める（画面に出る文字だけをここに置く）。
 
 namespace vr::text {
 
@@ -78,16 +77,5 @@ inline constexpr const char* kLogStateUnreadable = "state.json cannot be read, k
 inline constexpr const char* kLogUnknownStateOpen = "unknown state, kept (";
 inline constexpr const char* kLogUnknownStateClose = "): ";
 inline constexpr const char* kLogDeleteFailed = "Failed to delete";  // 続けて ": " と場所
-
-// 画面に出る文字（フォントに入れる文字の範囲）。新しい画面の文字はここにも足す。
-inline constexpr const char* kFontTexts[] = {
-    kStart, kPause, kResume, kStop, kMute, kUnmute, kMic, kMicNotFound,
-    kSaving, kSaved, kNoSpeaker, kNotRecording,
-    kAlreadyRecording, kNoSaveDir, kNoDownloadsDir, kNoRecordingDir,
-    kNoVideoEncoder, kNoSegment, kRenameFailed, kPacketAllocFailed,
-    kWriteFailed, kHeaderWriteFailed, kTrailerWriteFailed, kOpenFailed,
-    kMp4Failed, kStreamFailed, kFrameAllocFailed,
-    kCodecConfigMissing, kSegmentTruncated, kSegmentOpenFailed,
-};
 
 }  // namespace vr::text

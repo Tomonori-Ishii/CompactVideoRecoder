@@ -7,7 +7,6 @@
 #include <fstream>
 #include <chrono>
 #include <cstdio>
-#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -25,37 +24,21 @@
 
 namespace {
 
-// 表示用の日本語フォント（Noto Sans JP のサブセット、SIL OFL 1.1）。
+// 表示用のフォント（Lato、SIL OFL 1.1。英数字のサブセット）。
 // 配布時は埋め込み（bin2c）に置き換える。ビルド時に VR_FONT_PATH で場所を渡す。
 #ifndef VR_FONT_PATH
-#define VR_FONT_PATH "third_party/fonts/NotoSansJP-Subset.ttf"
+#define VR_FONT_PATH "third_party/fonts/VideoRecoderLatin-Regular.ttf"
 #endif
 constexpr const char* kFontPath = VR_FONT_PATH;
 constexpr float kFontBaseSize = 14.0f;   // 14px。UI の文字サイズと合わせる
 
-// フォントに入れる文字の集まり（ASCII、表示文言、エラー文言）
-std::vector<int> collectCodepoints() {
-    std::set<int> cps;
-    for (int c = 32; c < 127; ++c) cps.insert(c);
-    cps.insert(0x2026);   // …
-    auto addText = [&cps](const std::string& s) {
-        int count = 0;
-        int* list = LoadCodepoints(s.c_str(), &count);
-        for (int i = 0; i < count; ++i) cps.insert(list[i]);
-        UnloadCodepoints(list);
-    };
-    for (const char* s : vr::text::kFontTexts) addText(s);
-    for (int e = 0; e <= static_cast<int>(vr::RecorderError::Other); ++e) {
-        addText(vr::errorMessage(static_cast<vr::RecorderError>(e), "x"));
-    }
-    return std::vector<int>(cps.begin(), cps.end());
-}
-
 Font loadUiFont() {
-    const std::vector<int> cps = collectCodepoints();
-    Font f = LoadFontEx(kFontPath, static_cast<int>(kFontBaseSize), const_cast<int*>(cps.data()),
-                        static_cast<int>(cps.size()));
-    if (f.texture.id == 0) return GetFontDefault();   // 見つからないときは日本語が出ない
+    // 表示に使う文字: ASCII と省略記号（…）
+    std::vector<int> cps;
+    for (int c = 32; c < 127; ++c) cps.push_back(c);
+    cps.push_back(0x2026);
+    Font f = LoadFontEx(kFontPath, static_cast<int>(kFontBaseSize), cps.data(), static_cast<int>(cps.size()));
+    if (f.texture.id == 0) return GetFontDefault();   // 見つからないときは既定のフォント
     SetTextureFilter(f.texture, TEXTURE_FILTER_BILINEAR);
     return f;
 }

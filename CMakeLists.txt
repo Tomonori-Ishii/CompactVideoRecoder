@@ -99,7 +99,7 @@ if(TARGET vr_app)
 
   add_executable(VideoRecoder src/main.cpp)
   target_compile_definitions(VideoRecoder PRIVATE
-    VR_FONT_PATH="${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/NotoSansJP-Subset.ttf")
+    VR_FONT_PATH="${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/VideoRecoderLatin-Regular.ttf")
   target_link_libraries(VideoRecoder PRIVATE vr_app vr_ui raylib)
   target_compile_options(VideoRecoder PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()

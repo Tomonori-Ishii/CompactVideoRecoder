@@ -11,7 +11,7 @@ namespace vr::ui {
 
 namespace {
 
-// 文字サイズは全て 14px。main.cpp の kFontBaseSize も同じ値にする。
+// 文字サイズは全て 14px（raylib の既定のフォントを、この大きさで描く）。
 constexpr float kFontSize = 14.0f;   // 14px
 
 struct Palette {

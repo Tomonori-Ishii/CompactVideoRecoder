@@ -5,6 +5,7 @@
 | miniaudio | 0.11.21 | https://github.com/mackron/miniaudio | 単一ヘッダ `miniaudio.h` | MIT または Public Domain（ヘッダ内の表記を参照） |
 | raygui | 4.0 | https://github.com/raysan5/raygui | 単一ヘッダ `raygui.h` | zlib |
 | raylib | 5.5 | https://github.com/raysan5/raylib/archive/refs/tags/5.5.tar.gz | CMake の FetchContent で取得（SHA-256 を CMakeLists.txt に記載） | zlib |
+| Lato（英数字のサブセット） | Regular | https://www.latofonts.com | `fonts/VideoRecoderLatin-Regular.ttf`（ASCII と … だけ。名前を変えてある） | SIL OFL 1.1（`fonts/LICENSE-Lato.txt`） |
 
 - `miniaudio.h` は `MINIAUDIO_IMPLEMENTATION` を定義した翻訳単位 1 つだけでコンパイルする。
 - `raygui.h` は `RAYGUI_IMPLEMENTATION` を定義した翻訳単位 1 つだけでコンパイルする（C++ から使うときは `extern "C"` で囲む）。
