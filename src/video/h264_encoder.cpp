@@ -1,4 +1,5 @@
 #include "video/h264_encoder.hpp"
+#include "config.hpp"
 #include "strings.hpp"
 
 #include <cstring>
@@ -83,7 +84,7 @@ std::unique_ptr<H264Encoder> H264Encoder::open(int width, int height, int fps, s
     c->color_primaries = AVCOL_PRI_SMPTE170M;
     c->color_trc = AVCOL_TRC_SMPTE170M;
     c->sample_aspect_ratio = AVRational{1, 1};
-    c->time_base = AVRational{1, fps};
+    c->time_base = AVRational{1, config::kTickRate};   // pts は時間の単位（fps が変わっても同じ刻み）
     c->framerate = AVRational{fps, 1};
     c->gop_size = 30;
     c->max_b_frames = 0;

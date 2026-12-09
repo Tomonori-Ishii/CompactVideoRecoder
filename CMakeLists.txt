@@ -9,6 +9,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_library(vr_core STATIC
   src/app/errors.cpp
   src/app/format.cpp
+  src/app/cpu_pacing.cpp
   src/app/state_machine.cpp
   src/record/bit_writer.cpp
   src/record/segment.cpp
@@ -123,6 +124,7 @@ add_executable(vr_tests
   tests/test_storage.cpp
   tests/test_record_video.cpp
   tests/test_cleanup.cpp
+  tests/test_pacing.cpp
 )
 target_include_directories(vr_tests PRIVATE tests)
 target_link_libraries(vr_tests PRIVATE vr_core)

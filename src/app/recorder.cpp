@@ -11,6 +11,7 @@
 #include <thread>
 #include <vector>
 
+#include "app/cpu_pacing.hpp"
 #include "app/format.hpp"
 #include "audio/capture.hpp"
 #include "audio/mixer.hpp"
@@ -38,6 +39,7 @@ struct Recorder::Impl {
     std::atomic<bool> paused{false};
     std::atomic<bool> muted{false};
     std::atomic<std::uint64_t> frames{0};
+    std::atomic<int> fpsNow{10};           // いまの fps（CPU 監視で下がる）
     std::atomic<double> level{-60.0};
     std::atomic<bool> speakerOk{false};
     std::atomic<double> muxProgress{0.0};
@@ -81,6 +83,7 @@ struct Recorder::Impl {
         state.state = name;
         state.partialPath = partial;
         state.framesRecorded = frames.load();
+        state.fps = fpsNow.load();
         std::error_code ec;
         writeStateFile(recDir, state, ec);
     }
@@ -94,20 +97,59 @@ void Recorder::Impl::videoLoop() {
     std::vector<std::uint8_t> bgra(srcBytes);
     std::vector<std::uint8_t> yuv(letterbox->frameBytes());
     std::vector<video::EncodedPacket> packets;
-    std::uint64_t frameIndex = 0;
+
+    std::int64_t tick = 0;                    // 次のフレームの時刻（config::kTickRate の単位）
+    std::uint64_t frameCount = 0;             // 符号化したフレームの数
+    int level = 0;                            // fps の段（pacing::kFpsLevels の番号）
+    int fps = pacing::kFpsLevels[level];
+    int step = pacing::frameStepTicks(fps);
+    auto period = std::chrono::microseconds(1000000 / fps);
+    fpsNow = fps;
     int failedGrabs = 0;
     auto lastDiskCheck = Clock::now();
     auto next = Clock::now();
-    const auto period = std::chrono::milliseconds(1000 / config::kVideoFps);
+
+    // CPU 使用率の監視（1 秒ごと。全コア数で割った値）
+    const int cores = platform::logicalCores();
+    double cpuLast = 0.0;
+    bool cpuOk = platform::processCpuSeconds(cpuLast) == platform::Result::Ok;
+    auto cpuSampleAt = Clock::now();
 
     while (!stopRequested.load()) {
         next += period;
         std::this_thread::sleep_until(next);
-        if (paused.load()) continue;
+        if (paused.load()) {
+            cpuSampleAt = Clock::now();   // 一時停止中の CPU は数えない
+            if (cpuOk) cpuOk = platform::processCpuSeconds(cpuLast) == platform::Result::Ok;
+            continue;
+        }
+
+        const auto now = Clock::now();
+        if (cpuOk && now - cpuSampleAt >= std::chrono::seconds(1)) {
+            double cpuNow = 0.0;
+            if (platform::processCpuSeconds(cpuNow) == platform::Result::Ok) {
+                const double wall = std::chrono::duration<double>(now - cpuSampleAt).count();
+                const double percent = pacing::cpuPercent(cpuNow - cpuLast, wall, cores);
+                const int nextLv = pacing::nextLevel(level, percent);
+                if (nextLv != level) {
+                    level = nextLv;
+                    fps = pacing::kFpsLevels[level];
+                    step = pacing::frameStepTicks(fps);
+                    period = std::chrono::microseconds(1000000 / fps);
+                    fpsNow = fps;
+                    std::lock_guard<std::mutex> lock(stateMu);
+                    state.fpsChanges.emplace_back(tick, fps);   // 変えた時刻と、新しい fps を記録する
+                }
+                cpuLast = cpuNow;
+                cpuSampleAt = now;
+            } else {
+                cpuOk = false;   // CPU 時間が読めない環境では監視しない
+            }
+        }
 
         // 取得（失敗が 3 秒以上続いたら止める）
         if (capture->grab(bgra.data(), bgra.size(), info.widthPx, info.heightPx) != platform::Result::Ok) {
-            if (++failedGrabs >= config::kVideoFps * 3) {
+            if (++failedGrabs >= fps * 3) {
                 stopCause = 2;
                 stopRequested = true;
                 break;
@@ -117,13 +159,13 @@ void Recorder::Impl::videoLoop() {
         failedGrabs = 0;
         letterbox->convert(bgra.data(), yuv.data());
 
-        if (!sink->selectForFrame(frameIndex)) {
+        if (!sink->selectForFrame(static_cast<std::uint64_t>(tick))) {
             stopCause = 3;
             stopRequested = true;
             break;
         }
         packets.clear();
-        if (!h264->encode(yuv.data(), static_cast<std::int64_t>(frameIndex), packets)) {
+        if (!h264->encode(yuv.data(), tick, packets)) {
             stopCause = 3;
             stopRequested = true;
             break;
@@ -140,8 +182,9 @@ void Recorder::Impl::videoLoop() {
                 break;
             }
         }
-        ++frameIndex;
-        frames = frameIndex;
+        tick += step;
+        ++frameCount;
+        frames = frameCount;
 
         // 10 秒ごとに空き容量を確かめる（design.md 9 章）
         if (Clock::now() - lastDiskCheck >= std::chrono::seconds(config::kDiskCheckIntervalS)) {
@@ -153,7 +196,7 @@ void Recorder::Impl::videoLoop() {
                 stopRequested = true;
             }
         }
-        if (static_cast<int>(frameIndex) >= config::kMaxRecordingSeconds * config::kVideoFps) {
+        if (tick >= static_cast<std::int64_t>(config::kMaxRecordingSeconds) * config::kTickRate) {
             stopRequested = true;   // 上限（2 時間）
         }
     }

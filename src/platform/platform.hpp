@@ -67,6 +67,11 @@ void renameReplace(const std::filesystem::path& from, const std::filesystem::pat
                    std::error_code& ec);
 Result freeBytes(const std::filesystem::path& path, std::uint64_t& out);
 
+// このプロセスが使った CPU 時間（秒、ユーザー + システム）。
+Result processCpuSeconds(double& out);
+// 論理コアの数（1 以上）。
+int logicalCores();
+
 // 4. 表示
 double dpiScale();
 bool prefersLightTheme();

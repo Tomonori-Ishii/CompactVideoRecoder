@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <utility>
+#include <vector>
 #include <string>
 #include <system_error>
 
@@ -16,6 +18,8 @@ struct StateInfo {
     std::string encoder;                       // 使った符号化器の名前
     std::optional<std::string> partialPath;    // 書き込み中の .partial のパス
     std::uint64_t framesRecorded = 0;
+    int fps = 10;                              // いまの fps（CPU 監視で下がる）
+    std::vector<std::pair<std::int64_t, int>> fpsChanges;   // 変えた時刻（時間の単位）と、新しい fps
 };
 
 std::string toJson(const StateInfo& info);

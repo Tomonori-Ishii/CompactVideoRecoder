@@ -71,7 +71,14 @@ std::string toJson(const StateInfo& info) {
         os << "null";
     }
     os << ",\n";
-    os << "  \"framesRecorded\": " << info.framesRecorded << "\n";
+    os << "  \"framesRecorded\": " << info.framesRecorded << ",\n";
+    os << "  \"fps\": " << info.fps << ",\n";
+    os << "  \"fpsChanges\": [";
+    for (std::size_t i = 0; i < info.fpsChanges.size(); ++i) {
+        if (i) os << ", ";
+        os << "[" << info.fpsChanges[i].first << ", " << info.fpsChanges[i].second << "]";
+    }
+    os << "]\n";
     os << "}\n";
     return os.str();
 }

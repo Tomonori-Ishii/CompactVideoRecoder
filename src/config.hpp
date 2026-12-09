@@ -15,7 +15,8 @@ inline constexpr int kAudioChannels = 1;
 inline constexpr int kAudioBitrate = 128000;
 inline constexpr int kOpusFrameSamples = 960;
 
-inline constexpr int kSegmentFrames = 1800;          // 3 分（10fps）
+inline constexpr int kTickRate = 40;                  // 時間の単位（1/40 秒）。10・8・5fps を整数で表せる
+inline constexpr int kSegmentTicks = 180 * kTickRate;   // 3 分
 inline constexpr int kMaxRecordingSeconds = 7200;    // 2 時間
 
 inline constexpr int kMeterIntervalMs = 50;

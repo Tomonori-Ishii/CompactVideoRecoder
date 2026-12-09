@@ -1,6 +1,8 @@
 // Linux の保存先、空き容量、表示の設定。
 
+#include <sys/resource.h>
 #include <sys/statvfs.h>
+#include <unistd.h>
 
 #include <cstdlib>
 #include <string>
@@ -56,6 +58,19 @@ Result freeBytes(const std::filesystem::path& path, std::uint64_t& out) {
     if (statvfs(path.c_str(), &st) != 0) return Result::Failed;
     out = static_cast<std::uint64_t>(st.f_bavail) * static_cast<std::uint64_t>(st.f_frsize);
     return Result::Ok;
+}
+
+Result processCpuSeconds(double& out) {
+    struct rusage ru {};
+    if (getrusage(RUSAGE_SELF, &ru) != 0) return Result::Failed;
+    out = static_cast<double>(ru.ru_utime.tv_sec) + static_cast<double>(ru.ru_utime.tv_usec) / 1e6 +
+          static_cast<double>(ru.ru_stime.tv_sec) + static_cast<double>(ru.ru_stime.tv_usec) / 1e6;
+    return Result::Ok;
+}
+
+int logicalCores() {
+    const long n = sysconf(_SC_NPROCESSORS_ONLN);
+    return n > 0 ? static_cast<int>(n) : 1;
 }
 
 double dpiScale() { return 1.0; }          // 論理 DPI 96 を前提（linux.md 2 章）

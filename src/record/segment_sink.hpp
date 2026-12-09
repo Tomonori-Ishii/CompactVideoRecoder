@@ -21,7 +21,7 @@ public:
     void setConfig(std::vector<Record> configs);
 
     // 映像フレーム番号に対応するセグメントへ切り替える。
-    bool selectForFrame(std::uint64_t frameIndex);
+    bool selectForFrame(std::uint64_t tick);   // tick は時間の単位（config::kTickRate）
 
     bool write(const Record& record);
     bool close();

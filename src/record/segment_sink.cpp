@@ -36,9 +36,9 @@ bool SegmentSink::openSegment(std::uint32_t index) {
     return true;
 }
 
-bool SegmentSink::selectForFrame(std::uint64_t frameIndex) {
+bool SegmentSink::selectForFrame(std::uint64_t tick) {
     std::lock_guard<std::mutex> lock(mu_);
-    const auto want = static_cast<std::uint32_t>(frameIndex / static_cast<std::uint64_t>(config::kSegmentFrames) + 1);
+    const auto want = static_cast<std::uint32_t>(tick / static_cast<std::uint64_t>(config::kSegmentTicks) + 1);
     if (current_ && want == currentIndex_) return !failed_;
     return openSegment(want) && !failed_;
 }

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <optional>
 #include <vector>
 
 #include "record/segment.hpp"
@@ -101,7 +102,7 @@ MuxResult muxToMp4(const std::filesystem::path& dir, const std::filesystem::path
         result.error = text::kStreamFailed;
         return result;
     }
-    const AVRational videoTb{1, config::kVideoFps};
+    const AVRational videoTb{1, config::kTickRate};
     const AVRational audioTb{1, config::kAudioRate};
 
     vst->codecpar->codec_type = AVMEDIA_TYPE_VIDEO;
@@ -150,8 +151,47 @@ MuxResult muxToMp4(const std::filesystem::path& dir, const std::filesystem::path
     if (!pkt) return result;
 
     // 3. セグメントを先頭から順に多重化する。
+    // 映像は次のフレームの時刻が分かってから書く（フレームの長さ = 次の時刻 - 今の時刻）。
+    // fps が変わると長さも変わるため、フレームごとに長さを決める。
+    struct PendingVideo {
+        std::vector<std::uint8_t> data;
+        std::int64_t pts = 0;
+        bool key = false;
+    };
+    std::optional<PendingVideo> pending;
+    std::int64_t lastStep = config::kTickRate / config::kVideoFps;   // 最後のフレームの長さ（既定 10fps）
     std::uint64_t written = 0;
     auto lastReport = std::chrono::steady_clock::now();
+
+    auto emit = [&](const std::vector<std::uint8_t>& data, std::int64_t pts, bool key,
+                    std::int64_t duration, bool isVideo) -> bool {
+        if (av_new_packet(pkt.get(), static_cast<int>(data.size())) < 0) {
+            result.error = text::kPacketAllocFailed;
+            return false;
+        }
+        std::memcpy(pkt->data, data.data(), data.size());
+        pkt->stream_index = isVideo ? vst->index : ast->index;
+        pkt->pts = pts;
+        pkt->dts = pts;
+        pkt->duration = duration;
+        if (key) pkt->flags |= AV_PKT_FLAG_KEY;
+        av_packet_rescale_ts(pkt.get(), isVideo ? videoTb : audioTb, isVideo ? vOut : aOut);
+        const int wr = av_interleaved_write_frame(ctx.get(), pkt.get());
+        av_packet_unref(pkt.get());
+        if (wr < 0) {
+            result.error = std::string(text::kWriteFailed) + ": " + errText(wr);
+            return false;
+        }
+        return true;
+    };
+    auto reportProgress = [&]() {
+        const auto now = std::chrono::steady_clock::now();
+        if (progress && now - lastReport >= std::chrono::milliseconds(500)) {
+            lastReport = now;
+            progress(totalFrames ? static_cast<double>(written) / static_cast<double>(totalFrames) : 0.0);
+        }
+    };
+
     for (const auto& f : files) {
         auto reader = SegmentReader::open(f);
         if (!reader) {
@@ -162,36 +202,32 @@ MuxResult muxToMp4(const std::filesystem::path& dir, const std::filesystem::path
         while (reader->next(rec)) {
             if (rec.type != RecordType::Video && rec.type != RecordType::Audio) continue;
             if (rec.data.empty()) continue;
-            if (av_new_packet(pkt.get(), static_cast<int>(rec.data.size())) < 0) {
-                result.error = text::kPacketAllocFailed;
-                return result;
-            }
-            std::memcpy(pkt->data, rec.data.data(), rec.data.size());
-            const bool isVideo = rec.type == RecordType::Video;
-            pkt->stream_index = isVideo ? vst->index : ast->index;
-            pkt->pts = rec.timestamp;
-            pkt->dts = rec.timestamp;
-            pkt->duration = 1;
-            if (rec.flags & kFlagKeyframe) pkt->flags |= AV_PKT_FLAG_KEY;
-            av_packet_rescale_ts(pkt.get(), isVideo ? videoTb : audioTb,
-                                 isVideo ? vOut : aOut);
-            r = av_interleaved_write_frame(ctx.get(), pkt.get());
-            av_packet_unref(pkt.get());
-            if (r < 0) {
-                result.error = std::string(text::kWriteFailed) + ": " + errText(r);
-                return result;
-            }
-            if (isVideo) ++written;
-            const auto now = std::chrono::steady_clock::now();
-            if (progress && now - lastReport >= std::chrono::milliseconds(500)) {
-                lastReport = now;
-                progress(totalFrames ? static_cast<double>(written) / static_cast<double>(totalFrames) : 0.0);
+            if (rec.type == RecordType::Video) {
+                if (pending) {
+                    const std::int64_t step = rec.timestamp - pending->pts;
+                    if (step <= 0) {
+                        result.error = std::string(text::kSegmentTruncated) + ": " + f.string();
+                        return result;
+                    }
+                    lastStep = step;
+                    if (!emit(pending->data, pending->pts, pending->key, step, true)) return result;
+                    ++written;
+                    reportProgress();
+                }
+                pending = PendingVideo{std::move(rec.data), rec.timestamp,
+                                       (rec.flags & kFlagKeyframe) != 0};
+            } else {
+                if (!emit(rec.data, rec.timestamp, false, 1, false)) return result;
             }
         }
         if (!reader->ok()) {
             result.error = std::string(text::kSegmentTruncated) + ": " + f.string();
             return result;
         }
+    }
+    if (pending) {
+        if (!emit(pending->data, pending->pts, pending->key, lastStep, true)) return result;
+        ++written;
     }
 
     r = av_write_trailer(ctx.get());
