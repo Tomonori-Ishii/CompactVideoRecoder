@@ -40,11 +40,11 @@ inline constexpr const char* kErrNoMicDevices = "Microphone not found. Please co
 inline constexpr const char* kErrMicBusy = "Cannot use the microphone. Check that no other app is using it.";
 inline constexpr const char* kErrCaptureDenied = "Screen recording is denied. Check the screen recording settings of the OS or the app.";
 inline constexpr const char* kErrCaptureFailed = "Failed to capture the screen.";
-inline constexpr const char* kErrDiskStart = "Not enough free disk space to start recording.";
-inline constexpr const char* kErrDiskStopped = "Not enough free disk space, so recording was stopped. The recording was not saved.";
+inline constexpr const char* kErrDiskStart = "Not enough disk space to start.";
+inline constexpr const char* kErrDiskStopped = "Disk full. Recording not saved.";
 inline constexpr const char* kErrMuxFailed = "Failed to create the mp4 file.";
 inline constexpr const char* kErrWriteFailed = "Failed to write the temporary file.";
-inline constexpr const char* kErrAudioOverflow = "Audio processing could not keep up, so recording was stopped.";
+inline constexpr const char* kErrAudioOverflow = "Audio overflow. Recording not saved.";
 inline constexpr const char* kErrOtherPrefix = "An error occurred: ";  // 続けて詳細を書く
 
 // 録画の処理の失敗（画面に出ることがある。": " と詳細を続けて書く）

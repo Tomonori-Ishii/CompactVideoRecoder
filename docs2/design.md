@@ -96,8 +96,8 @@
 | マイクが見つからない | Microphone not found. Connect a microphone and try again. |
 | マイクが使用中・読めない | Cannot use the microphone. Check that no other app is using it. |
 | 画面の取得ができない | Screen recording is denied. Check the screen recording settings of the OS or the app. |
-| 空き容量が足りない（開始時） | Not enough free disk space to start recording. |
-| 空き容量不足で停止 | Not enough free disk space, so recording was stopped. The recording was not saved. |
+| 空き容量が足りない（開始時） | Not enough disk space to start. |
+| 空き容量不足で停止 | Disk full. Recording not saved. |
 | 保存中 | Saving... NN% |
 | 保存完了 | Saved: <絶対パス> |
 | その他 | An error occurred: <詳細> |
