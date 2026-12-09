@@ -186,7 +186,7 @@
       "title": "経過時間を 100ms 単位で表示する",
       "priority": "must",
       "status": "implemented",
-      "acceptance": "形式は h:mm:ss.t（t は 100ms の 1 桁、切り捨て）。例: 0:00:00.0、0:01:02.7。表示は描画のたびに更新し、一時停止中は値が変わらない。値は記録済みのフレーム数 × 100ms から求める。",
+      "acceptance": "形式は h:mm:ss.t（t は 100ms の 1 桁、切り捨て）。例: 0:00:00.0、0:01:02.7。表示は描画のたびに更新し、一時停止中は値が変わらない。値は記録した映像の長さ（tick。1 tick は 1/40 秒）から求める。fps が変わっても正しい。",
       "design": "design.md 第2.2章",
       "verification": {
         "linux": {
@@ -212,7 +212,7 @@
       "title": "音量をバーと dB で表示する",
       "priority": "must",
       "status": "implemented",
-      "acceptance": "録画中は混合した音声の音量を表示する。dB は -60.0 から 0.0 の範囲で小数点以下 1 桁。バーは (dB + 60) / 60 × 100 を 0〜100 に収めた値。約 50ms ごとに更新する。バーは灰色 1 色。",
+      "acceptance": "録画中は混合した音声の音量を表示する。dB は -60.0 から 0.0 の範囲で小数点以下 1 桁。バーは (dB + 60) / 60 × 100 を 0〜100 に収めた値。描画のたびに更新する。バーは灰色 1 色。",
       "design": "design.md 第2.3章",
       "verification": {
         "linux": {
@@ -321,7 +321,7 @@
       "title": "エラーを画面に表示する",
       "priority": "must",
       "status": "implemented",
-      "acceptance": "マイクの許可なし、見つからない、使用中のそれぞれで、既定の文言を 1 行で表示する。入りきらない部分は末尾を … で省略し、全文はツールチップで確認できる。デバイスが 1 つもないときは「マイクが見つかりません。マイクを接続してください。」を表示する。",
+      "acceptance": "マイクの許可なし、見つからない、使用中のそれぞれで、既定の文言を 1 行で表示する。入りきらない部分は末尾を … で省略する（ツールチップは付けない。決定: 2026-12-10）。デバイスが 1 つもないときは「Microphone not found. Please connect a microphone.」を表示する。",
       "design": "design.md 第2.5章",
       "verification": {
         "linux": {
@@ -1065,7 +1065,7 @@
       "title": "空き容量不足で止めた録画の場所を案内し、次回起動時に掃除する",
       "priority": "must",
       "status": "implemented",
-      "acceptance": "空き容量が足りなくなって録画を止めたときは、中間フォルダの絶対パスを表示する。次回起動時に、前回の中間フォルダを削除する（その録画は見られない）。",
+      "acceptance": "空き容量が足りなくなって録画を止めたときは、「Disk full. Recording not saved.」を表示し、mp4 は作らない（案内のパスは出さない。決定: 2026-12-10）。次回起動時に、前回の中間フォルダを削除する（その録画は見られない）。",
       "design": "design.md 第12章",
       "verification": {
         "linux": {
@@ -1091,7 +1091,7 @@
       "title": "異常終了のときは中間ファイルを自動で削除する",
       "priority": "must",
       "status": "implemented",
-      "acceptance": "state.json が recording または stopping のまま残っていたら、次回起動時に中間フォルダを削除する（stopping の場合は partialPath の .partial も削除する）。state.json が読めないフォルダは削除せず、ログに残す。",
+      "acceptance": "state.json が読めるフォルダは、状態（recording、stopping、stopped-space、failed、saved）に関わらず、次回起動時に中間フォルダを削除する（partialPath が書かれていれば .partial も削除する）。state.json が読めないフォルダは削除せず、ログに残す。",
       "design": "design.md 第12章",
       "verification": {
         "linux": {
