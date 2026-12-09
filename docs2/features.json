@@ -979,8 +979,8 @@
       "id": "F-036",
       "title": "符号化をハードウェアで行い、使えないときは CPU で行う",
       "priority": "must",
-      "status": "deferred",
-      "acceptance": "第 1 版は HW 符号化を使わず、libx264 だけで符号化する（Linux の候補は空。linux.md 9 章）。使った符号化器の名前を録画ごとに state.json に記録する。CPU 使用率が 10% を超えそうなときは、フレームレートを下げる。HW 符号化器の候補（h264_nvenc、h264_qsv、h264_amf、h264_mf など）は後の版で追加する。",
+      "status": "implemented",
+      "acceptance": "第 1 版は HW 符号化を使わず、libx264 だけで符号化する（Linux の候補は空。linux.md 9 章）。使った符号化器の名前を録画ごとに state.json に記録する。CPU 使用率が 10% を超えそうなときは、フレームレートを下げる（実装済み）。HW 符号化器の候補（h264_nvenc、h264_qsv、h264_amf、h264_mf など）は後の版で追加する（未実装）。",
       "design": "design.md 第6.3章",
       "verification": {
         "linux": {

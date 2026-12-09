@@ -97,12 +97,16 @@
 | マイクが使用中・読めない | Cannot use the microphone. Check that no other app is using it. |
 | 画面の取得ができない | Screen recording is denied. Check the screen recording settings of the OS or the app. |
 | 空き容量が足りない（開始時） | Not enough disk space to start. |
+| 録画中・停止時の書き込みが失敗 | Failed to write the temporary file. |
+| 音声の処理が追いつかない（溢れ） | Audio overflow. Recording not saved. |
+| スピーカーの音が取れない（録画は続く） | Cannot capture the speaker audio |
+| マイクが切断中（録画は続く） | Microphone disconnected |
 | 空き容量不足で停止 | Disk full. Recording not saved. |
 | 保存中 | Saving... NN% |
 | 保存完了 | Saved: <絶対パス> |
 | その他 | An error occurred: <詳細> |
 
-- エラーは 1 行に収め、入りきらない部分は末尾を `…` で省略する。全文はツールチップで確認できる。
+- エラーは 1 行に収め、入りきらない部分は末尾を `…` で省略する。省略した部分を見せる手段（ツールチップなど）は設けない（決定: 2026-12-10。文言を短くして、全文が収まるようにする）。
 - 保存完了のメッセージだけを流す（ティッカー。第 6.4 章）。
 - デバイスが 1 つもないときは「Microphone not found. Please connect a microphone.」と表示する。
 
@@ -129,7 +133,7 @@
 
 - 内容の領域: **234×80**。実ピクセルへの換算は、OS の DPI 倍率で行う（第 17 章）。
 - 余白: 上 6、左右 8。下段は上段の下に間隔 2 で続き、最下段の下は余白にする。
-- 上段（高さ 20）: 経過時間（左）、dB 表示（中央、幅 52、右揃え）、音量バー（右、高さ 8、角丸 4）。
+- 上段（高さ 20）: 経過時間（左、幅 72）、dB 表示（経過時間の右、幅 52、右揃え）、音量バー（右、高さ 8、角丸 4）。
 - 下段（高さ 20）: マイク選択（左）、操作ボタン（右、30×20 を 4 個、間隔 6）。
 - 最下段（高さ 13）: メッセージ（両列にまたがる、14px）。
 - 文字の大きさは全て 14px（論理ピクセル）。経過時間、dB、マイク名、メッセージ、ツールチップが同じ大きさ。
