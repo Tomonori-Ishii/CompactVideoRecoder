@@ -59,7 +59,15 @@ Result freeBytes(const std::filesystem::path& path, std::uint64_t& out) {
 }
 
 double dpiScale() { return 1.0; }          // 論理 DPI 96 を前提（linux.md 2 章）
-bool prefersLightTheme() { return true; }  // 既定はライト（linux.md 8 章）
+bool isWaylandSession() {
+    // Wayland は対象外（linux.md 1 章、O-5）。XDG_SESSION_TYPE か WAYLAND_DISPLAY で判定する
+    const char* type = std::getenv("XDG_SESSION_TYPE");
+    if (type && std::string(type) == "wayland") return true;
+    const char* display = std::getenv("WAYLAND_DISPLAY");
+    return display && *display;
+}
+
+bool prefersLightTheme() { return true; }  // ライト固定（linux.md 8 章。決定: 2026-12-10）
 bool reduceMotion() { return false; }      // 常に流す（linux.md 8 章）
 
 std::vector<std::string> hwEncoderCandidates() { return {}; }   // 第 1 版は libx264 のみ

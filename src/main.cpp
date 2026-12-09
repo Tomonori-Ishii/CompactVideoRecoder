@@ -131,7 +131,9 @@ int main() {
     std::size_t micIndex = 0;
     std::string recMicName;   // 録音中のマイクの表示名（切断中も、切断前の名前を出し続ける）
     bool muted = false;
-    std::string message;
+    // 開始できない環境（Wayland など）は、起動時に英語で知らせ、開始ボタンを無効にする
+    const bool waylandSession = vr::platform::isWaylandSession();
+    std::string message = waylandSession ? "Wayland is not supported." : "";
     bool messageIsSaved = false;
     std::string lastTitle = "Video Recoder";
     double lastMicRefresh = GetTime();
@@ -214,7 +216,7 @@ int main() {
         if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && hit) {
             switch (*hit) {
                 case vr::ui::Button::Start:
-                    if (en.start && cleanupDone.load()) {
+                    if (en.start && cleanupDone.load() && !waylandSession) {
                         vr::RecordOptions opt;
                         if (!mics.empty()) opt.micId = mics[micIndex % mics.size()].id;
                         recMicName = micLabel(mics, micIndex);
@@ -315,6 +317,7 @@ int main() {
         const bool live = state == vr::RecState::Recording;
         vm.db = live ? recorder.levelDb() : -60.0;
         vm.micAvailable = !mics.empty();
+        vm.startBlocked = waylandSession;
         // 録画中と一時停止中は、録音に使っているマイクの名前を出す
         vm.micName = (state == vr::RecState::Recording || state == vr::RecState::Paused) && !recMicName.empty()
                          ? recMicName

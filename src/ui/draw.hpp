@@ -18,6 +18,7 @@ struct ViewModel {
     double db = -60.0;
     std::string micName;          // 表示名（無ければ「マイク N」）
     bool micAvailable = false;    // 入力デバイスが 1 つ以上ある
+    bool startBlocked = false;    // 開始できない環境（Wayland など）。開始ボタンを無効に見せる
     bool speakerOk = true;        // スピーカーの音を取れているか
     std::string message;          // 下段のメッセージ（省略前の全文）
     bool messageIsSaved = false;  // 保存完了（ティッカーで流す）

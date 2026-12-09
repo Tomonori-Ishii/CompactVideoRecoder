@@ -70,6 +70,8 @@ Result freeBytes(const std::filesystem::path& path, std::uint64_t& out);
 // 4. 表示
 double dpiScale();
 bool prefersLightTheme();
+// Wayland のセッションか（対象外。Linux だけが判定する。他の OS は false）。
+bool isWaylandSession();
 bool reduceMotion();
 
 // 5. エラーの変換と HW 符号化

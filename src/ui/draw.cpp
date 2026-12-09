@@ -127,7 +127,7 @@ void drawFrame(const Layout& l, const ViewModel& vm, Font font, TickerState& tic
 
     // ボタン
     const bool isPaused = vm.state == RecState::Paused;
-    const bool startEnabled = en.start;
+    const bool startEnabled = en.start && !vm.startBlocked;
     const bool pauseEnabled = en.pauseResume;
     const bool stopEnabled = en.stop;
     const bool muteEnabled = en.mute;

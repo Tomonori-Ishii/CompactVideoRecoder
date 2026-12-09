@@ -13,7 +13,7 @@
 
 - 対象の環境: X11 セッション（`echo $XDG_SESSION_TYPE` が `x11`）。
 - 音声サーバー: PulseAudio、または PipeWire（`pipewire-pulse` による互換）。
-- 対象外: Wayland（画面取得に ScreenCast ポータルと PipeWire が要るため、別に設計する）。Wayland のセッションで起動したら、画面取得の失敗として `ERR_CAPTURE_DENIED` を表示する。
+- 対象外: Wayland（画面取得に ScreenCast ポータルと PipeWire が要るため、別に設計する。決定: O-5 は X11 のみ）。Wayland のセッションでは、起動時に英語で「Wayland is not supported.」と表示し、開始ボタンを無効にする。判定は `XDG_SESSION_TYPE` が `wayland`、または `WAYLAND_DISPLAY` がある場合（`isWaylandSession()`）。
 
 ---
 
@@ -121,7 +121,7 @@ pactl list short sources
 | 描画 | CPU のみ。`main` で `InitWindow` の前に `LIBGL_ALWAYS_SOFTWARE=1` を設定する（GPU は使わない）。GPU の有無による判定はしない。この VM は GPU の GLX 設定がなく、GPU 描画は失敗するため |
 | 窓の移動 | ボタン以外の左ボタンを押すと、押した時の窓の位置とカーソルの位置を覚える。動いている間は、`XQueryPointer`（X サーバーの画面全体の座標）で取ったカーソル位置の差だけ窓を動かす（`SetWindowPosition`）。窓マネージャーの移動要求（`_NET_WM_MOVERESIZE`）は、この環境の xfwm4 が無視したため使わない |
 | 作業領域 | `_NET_WORKAREA`（パネルを除いた画面）。起動時の窓の位置に使う。左のパネルに窓が重なったため（実機の取り込みで確認） |
-| テーマ | 既定はライト。ダークの検出は、`GTK_THEME` や `gsettings`（`org.gnome.desktop.interface color-scheme`）を読む案（第 1 版はライト固定でもよい。決める） |
+| テーマ | ライト固定（決定: 2026-12-10）。ダークの検出はしない。`prefersLightTheme()` は常に true を返す |
 | 動きを減らす | 無効（常に流す）。GNOME の `enable-animations` を読む案は、第 1 版では採らない |
 
 ---
@@ -140,7 +140,7 @@ pactl list short sources
 | 権限（Flatpak などのサンドボックス） | `ERR_MIC_DENIED` |
 | デバイスが無い | `ERR_MIC_NOT_FOUND` |
 | 使用中（EBUSY 等） | `ERR_MIC_BUSY` |
-| Wayland セッション | `ERR_CAPTURE_DENIED` |
+| Wayland セッション | 起動時に「Wayland is not supported.」を表示し、開始を無効にする（開始の前に判定するため、エラーの変換は通らない） |
 | X11 の取得失敗 | `ERR_CAPTURE_FAILED` |
 
 ---
@@ -154,7 +154,7 @@ pactl list short sources
 | L-3 | モニター入力が列挙され、名前で開けるか | 4.3（O-4） |
 | L-4 | 既定の出力先が変わったときの挙動（案 A の確認） | 4.2 |
 | L-5 | PipeWire 環境と PulseAudio 環境の両方で、スピーカーの音が入るか | 4.3 |
-| L-6 | Wayland セッションでの起動時のエラー表示 | 1 章 |
+| L-6 | Wayland セッションでの起動時の表示と、開始ボタンの無効化 | 1 章（確認: `XDG_SESSION_TYPE=wayland` を付けて起動し、表示と無効化を画面で確認。実際の Wayland 環境では未確認） |
 | L-7 | CPU 使用率（10% 以下）の計測 | 共通 15.2 章 |
 
 ---
@@ -165,5 +165,5 @@ pactl list short sources
 |---|---|
 | O-3 | 窓の除外の方法と、経過時間の表示の扱い（3 章）。経過時間は窓のタイトルに出すことに決定（録画中の表示） |
 | O-4 | 既定の出力先の決め方と、変更時の挙動（4 章）。変更時は録画中に差し替える（案 B に決定。テストは保留） |
-| O-5 | Wayland 対応（別設計） |
-| LX-1 | テーマの検出を第 1 版で行うか（8 章） |
+| O-5 | Wayland 対応 → 決定: 第 1 版は X11 のみ。Wayland では起動時に表示して開始を無効にする。対応は別設計（未着手） |
+| LX-1 | テーマの検出 → 決定: 第 1 版はライト固定（8 章） |
