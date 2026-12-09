@@ -436,7 +436,7 @@
   - `ERR_DISK_START` / `ERR_DISK_STOPPED` / `ERR_MUX_FAILED` / `ERR_WRITE_FAILED` / `ERR_AUDIO_OVERFLOW`: 共通
   - `ERR_OTHER`: その他（詳細を表示）
 - 文言は 2.5 の表のとおり。
-- ログ: 起動時の掃除の結果は `stderr` に出す。録画の失敗の詳細は、まだ `stderr` に出していない（未決。status.md）。
+- ログ: `stderr` に出す。起動時の掃除の結果と、開始・停止の失敗の詳細（種別と文言。詳細があれば後ろに付ける）。raylib のログは警告以上だけ出す。
 
 ---
 

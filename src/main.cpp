@@ -47,6 +47,15 @@ std::string micLabel(const std::vector<vr::platform::InputDevice>& devices, std:
     return vr::text::kMicPrefix + std::to_string(index % devices.size() + 1);
 }
 
+// 失敗の詳細を stderr に出す（design.md 13 章）。画面には、その種別の文言だけを出す
+void logFailure(const char* where, vr::RecorderError err, const std::string& detail) {
+    std::cerr << "[error] " << where << ": " << vr::errorMessage(err, detail);
+    // 文言に詳細が入らない種別だけ、詳細を後ろに付ける
+    const bool inMessage = err == vr::RecorderError::DiskStopped || err == vr::RecorderError::Other;
+    if (!detail.empty() && !inMessage) std::cerr << " (" << detail << ")";
+    std::cerr << "\n";
+}
+
 }  // namespace
 
 int main() {
@@ -57,6 +66,7 @@ int main() {
 #endif
     // ALWAYS_RUN: 最小化中もループを止めない（録画中に最小化するため。raylib は既定では止める）
     SetConfigFlags(FLAG_WINDOW_UNDECORATED | FLAG_WINDOW_ALWAYS_RUN);
+    SetTraceLogLevel(LOG_WARNING);   // raylib の INFO 行は出さない（stderr は失敗の詳細に使う）
     InitWindow(vr::config::kWindowWidth, vr::config::kWindowHeight, vr::text::kAppTitle);
     // 起動時の位置: 窓の左下を、作業領域（パネルを除いた画面）の左下に合わせる。
     // 作業領域が分からない OS では、窓がいる画面の左下に合わせる。
@@ -200,6 +210,7 @@ int main() {
                             message.clear();
                             messageIsSaved = false;
                         } else {
+                            logFailure("start", err, detail);
                             message = vr::errorMessage(err, detail);
                             messageIsSaved = false;
                         }
@@ -256,6 +267,7 @@ int main() {
                 ticker.offset = 0.0f;
             } else {
                 state = vr::nextState(state, vr::RecEvent::StopFailed).value_or(state);
+                logFailure("stop", stopErr, stopDetail);
                 message = vr::errorMessage(stopErr, stopDetail);
                 messageIsSaved = false;
             }
