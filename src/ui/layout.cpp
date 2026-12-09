@@ -1,11 +1,13 @@
 #include "ui/layout.hpp"
 
+#include "config.hpp"
+
 namespace vr::ui {
 
 Layout layoutFor() {
     Layout l{};
     const float left = 8.0f;
-    const float right = 292.0f - 8.0f;
+    const float right = static_cast<float>(vr::config::kWindowWidth) - 8.0f;
     const float top = 6.0f;
 
     // 上段（高さ 20）

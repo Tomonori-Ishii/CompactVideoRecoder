@@ -34,7 +34,7 @@
       }
     },
     "window": {
-      "widthPx": 292,
+      "widthPx": 234,
       "heightPx": 80,
       "resizable": false,
       "logicalPixels": true
@@ -430,7 +430,7 @@
       "title": "ウィンドウを固定サイズにする",
       "priority": "must",
       "status": "planned",
-      "acceptance": "内容の領域は 292×80（論理ピクセル）。リサイズ、最大化、全画面化はできない。すべての要素が収まり、スクロールは発生しない。Windows では DPI 倍率に合わせて実寸で描く。",
+      "acceptance": "内容の領域は 234×80（論理ピクセル）。リサイズ、最大化、全画面化はできない。すべての要素が収まり、スクロールは発生しない。Windows では DPI 倍率に合わせて実寸で描く。",
       "design": "design.md 第3.1章",
       "verification": {
         "linux": {
@@ -451,7 +451,7 @@
         "macos"
       ],
       "platformNotes": {
-        "windows": "論理 292×80 に DPI 倍率を掛ける",
+        "windows": "論理 234×80 に DPI 倍率を掛ける",
         "linux": "倍率を掛けない",
         "macos": "pending-decision (points と pixels)"
       }

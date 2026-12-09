@@ -27,7 +27,7 @@ inline constexpr std::uint64_t kDiskStartMinBytes = 6 * kGiB;
 inline constexpr std::uint64_t kDiskStopMarginBytes = kGiB / 2;   // 0.5 GB
 inline constexpr std::uint64_t kDiskMuxMarginBytes = kGiB / 5;    // 0.2 GB 相当
 
-inline constexpr int kWindowWidth = 292;   // 論理ピクセル
+inline constexpr int kWindowWidth = 234;   // 論理ピクセル（292 から約 20% 狭めた）
 inline constexpr int kWindowHeight = 80;
 
 }  // namespace vr::config

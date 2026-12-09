@@ -26,7 +26,7 @@
 ### 2.2 DPI
 - プロセスは起動時に `SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)` を呼ぶ。
 - 取得の寸法は `GetDeviceCaps(HORZRES / VERTRES)`（プライマリモニタの実ピクセル）。
-- 窓の寸法: 292×80 の論理ピクセルを、`GetDpiForWindow` の倍率で掛けて実寸にする。
+- 窓の寸法: 234×80 の論理ピクセルを、`GetDpiForWindow` の倍率で掛けて実寸にする。
 
 ### 2.3 プライマリモニタ
 - `MonitorFromPoint((0,0), MONITOR_DEFAULTTOPRIMARY)` で HMONITOR を得る。`GetMonitorInfo` で矩形を得る。
