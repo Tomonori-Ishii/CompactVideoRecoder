@@ -1,0 +1,1227 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<title>ソースコード解説書（実行結果つき）</title>
+<style>
+body{font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;color:#1d1d1f;max-width:980px;margin:24px auto;padding:0 20px;line-height:1.65;background:#fff}
+h1{font-size:1.7em;border-bottom:2px solid #333;padding-bottom:6px}
+h2{font-size:1.25em;margin-top:44px;border-bottom:1px solid #ccc;padding-bottom:4px}
+h2 .no{display:inline-block;background:#333;color:#fff;border-radius:4px;padding:0 8px;margin-right:6px;font-size:.9em}
+h3{font-size:1.02em;margin:16px 0 4px;color:#444}
+pre{background:#f5f5f7;border:1px solid #e0e0e3;border-radius:6px;padding:10px 12px;overflow-x:auto;font-size:.84em;line-height:1.45}
+pre.code{background:#fbfbfc}
+code{font-family:"SFMono-Regular",Consolas,"DejaVu Sans Mono",monospace}
+.codelabel{font-size:.9em;color:#555;margin-top:10px}
+.note{background:#fff8e1;border-left:4px solid #f0b400;padding:6px 10px}
+figure{margin:12px 0;display:inline-block;vertical-align:top;margin-right:12px}
+figure img{border:1px solid #bbb;border-radius:4px;background:#fff}
+figcaption{font-size:.88em;color:#444;max-width:720px}
+details.io{margin:10px 0}
+details.io summary{cursor:pointer;color:#0a5;font-weight:600;margin-bottom:4px}
+table{border-collapse:collapse;width:100%;font-size:.9em;margin:10px 0}
+th,td{border:1px solid #ccc;padding:5px 8px;vertical-align:top;text-align:left}
+th{background:#f0f0f2}
+nav ul{columns:2;font-size:.92em;padding-left:18px}
+.en{color:#333}
+.meta{color:#666;font-size:.9em}
+</style></head>
+<body>
+<h1>ソースコード解説書（実行結果つき）</h1>
+<p class="meta">対象: <code>src/</code>（branch <code>feature/linux-recording-pipeline</code>、コミット 8ad108a 時点）。
+本文は <code>docs2/code-walkthrough.md</code> と同じ構成で、各セグメントに実行結果を足した。
+実行画面は Linux（X11）の実機で撮った。関数の入出力は、<code>build/libvr_*.a</code> に対して書いたハーネス（末尾に掲載）の実行結果である。</p>
+
+<h2>0. 全体の流れ</h2>
+<pre>起動 (main)                     src/main.cpp
+  └ 掃除スレッド (cleanupRecordings)   src/storage/cleanup.cpp
+操作 (Start ボタン)              src/main.cpp → Recorder::start
+  ├ 映像スレッド videoLoop       src/app/recorder.cpp
+  │   画面取得 → 縮小 → 同一判定 → H.264 → セグメント書き込み
+  ├ 音声スレッド audioLoop       src/app/recorder.cpp
+  │   マイク・スピーカー → 混合 → Opus → セグメント書き込み
+  └ 監視（音声スレッド内）        checkMic / checkSpeakerSwitch
+停止 (Stop ボタン / 自動停止)     Recorder::stop（停止スレッド）
+  └ 符号化器の flush → 空き容量判定 → muxToMp4 → rename → state.json "saved"
+</pre>
+<p class="en">English: The app has a UI thread (<code>main</code>), a video thread and an audio thread that run during a recording, and a stop thread that builds the MP4 after recording. Data goes from the capture sources to intermediate segment files (<code>seg-NNNN.bin</code>); the MP4 is created only when the recording is stopped.</p>
+
+<h2>目次</h2>
+<nav><ul><li><a href="#seg-1">1. 起動と窓</a></li><li><a href="#seg-2">2. 操作と状態遷移</a></li><li><a href="#seg-3">3. 録画の開始</a></li><li><a href="#seg-4">4. 映像スレッド</a></li><li><a href="#seg-5">5. 画面取得</a></li><li><a href="#seg-6">6. 縮小と色変換</a></li><li><a href="#seg-7">7. 同一フレームの判定と符号化</a></li><li><a href="#seg-8">8. セグメントへの書き込み</a></li><li><a href="#seg-9">9. 音声スレッド</a></li><li><a href="#seg-10">10. 音声の取得</a></li><li><a href="#seg-11">11. 音声の符号化</a></li><li><a href="#seg-12">12. デバイスの監視</a></li><li><a href="#seg-13">13. 空き容量の監視</a></li><li><a href="#seg-14">14. 停止</a></li><li><a href="#seg-15">15. mp4 の作成</a></li><li><a href="#seg-16">16. 停止後の mp4 の確定と状態ファイル</a></li><li><a href="#seg-17">17. 状態ファイルの中身</a></li><li><a href="#seg-18">18. 起動時の掃除</a></li><li><a href="#seg-19">19. 表示とエラー文言</a></li></ul></nav>
+
+<section id="seg-1">
+<h2><span class="no">1</span> 起動と窓（main）</h2>
+<div class="codelabel"><code>src/main.cpp:61-70</code>、<code>src/main.cpp:90-105</code></div>
+<pre class="code"><code>int main() {
+#if defined(__linux__)
+    setenv("LIBGL_ALWAYS_SOFTWARE", "1", 1);
+#endif
+    // ALWAYS_RUN: 最小化中もループを止めない（録画中に最小化するため。raylib は既定では止める）
+    SetConfigFlags(FLAG_WINDOW_UNDECORATED | FLAG_WINDOW_ALWAYS_RUN);
+    SetTraceLogLevel(LOG_WARNING);   // raylib の INFO 行は出さない（stderr は失敗の詳細に使う）
+    InitWindow(vr::config::kWindowWidth, vr::config::kWindowHeight, vr::text::kAppTitle);
+    ...
+    // 起動時の掃除（別スレッド。終わるまで「開始」は無効）
+    ...
+        cleanupThread = std::thread([&amp;]() {
+            cleanupResult = vr::cleanupRecordings(userDir);
+            ...
+            cleanupDone = true;
+        });</code></pre>
+<h3>日本語解説</h3><ul><li>Linux では描画を CPU だけで行うため、OpenGL の初期化より前に <code>LIBGL_ALWAYS_SOFTWARE</code> を設定する。Mesa は初期化時にこの変数を読む。</li><li>窓は枠なし（UNDECORATED）で、最小化中もループを止めない（ALWAYS_RUN）。録画中に窓を最小化するための設定である。</li><li>起動直後に掃除スレッドを立て、終わるまで「開始」ボタンを無効にする（<code>cleanupDone</code>）。掃除は前回の中間ファイルを消すための処理である。</li></ul>
+<h3>English commentary</h3><p>The entry point sets the software OpenGL variable before creating the window, because Mesa reads it during initialization. The window is undecorated and keeps running while minimized (<code>FLAG_WINDOW_ALWAYS_RUN</code>), since the recorder minimizes its own window during a recording. A cleanup thread removes leftovers from earlier runs; the Start button stays disabled until it finishes (<code>cleanupDone</code>).</p>
+<h3>該当仕様</h3><ul><li>設計 2.6 章（窓）、設計 12 章（起動時の掃除: 別スレッド、終わるまで「開始」無効）</li><li>Linux 3 章（録画中の窓の除外）</li><li>機能 F-016（固定サイズ）、F-040（異常終了時の中間ファイル削除）</li></ul>
+<h3>実行結果</h3>
+<figure><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAr4AAADwCAIAAABpKPAXAAAPZUlEQVR4nO3dWYyd8/8HcC2lutiVaqkitlKK2vcLWzQkYieWlAs0IVyI2GqJ5UKIErukaSSWxlqJNSL2fWtir6JqLSqtnd/Fx/9zcc5/pvOZOTOd6bxeV+/0POd5njnT8s73e77Pd8DixYuXAwDomIFL+wYAgL5EdQAAClQHAKBAdQAAClQHAKBAdQAAClQHAKBAdQAAClQHAKBAdQAAClQHAKBAdQAAClQHAKBAdQAAClQHAKBAdQAAClQHAKBAdQAAClQHAKBAdQAAClQHAKBAdQAAClQHAKBAdQAAClQHAKBAdQAAClQHAKBAdQAAClQHAKBAdQAAClQHAKBAdQAAClbovlO/8sorET7//PMIEyZMiLDxxht393n689XpW37//fcI77//foQtttgiwoorrthw8CeffBJhwYIFEcaMGRNhxIgRHb9oq87T7Kuvvoowd+7cCLvsskuEd999N8Jff/3V8K5hw4ZFWH/99SMMHjy4K7cBdB+jDgBAgeoAABQMWLx4cWvPePHFF0fI4cqddtopwiOPPBJh8uTJEQ499NDWnqc/X52+5d9//40wY8aMCKuttlqESZMmNRw8c+bMCD/88EOEnLF66623Iuy1114Rdthhh7Yu2qrztCNnJV577bUIJ510UoSpU6dGGDduXIShQ4dGmD9/foQvv/wywsknnxxh9OjRnbiNlCeEfquL/4iaGXUAAApUBwCgoGUrLHKU8qWXXoqQQ+srrPDfVQ466KAIxx57bIT99tsvwpAhQ7pynlGjRvXbqzefhz7hxRdfjPDrr79GOOaYYxqO+eKLLyLkgoizzz47wvLLLx9h2223jXDjjTdG2HrrrSOstNJKrT1Pq+y6664R1ltvvYaX7rnnnggvv/xyhM6NtZqngJT/HFo1c2HUAQAoUB0AgIKWTVi88MILEfbZZ5//Tr1C48k32GCDCOuuu26E5557LsKjjz4aIb/vXTrPww8/3OeuPnv27AgTJ06M0LnPsPk89Gb5xKT863fCCSe0dfCHH34YYcstt4yQ8wtpzTXXjLDqqqtGmDdvXoSNNtqotedJuXriiSeeiDB8+PAI+XCnzskby9sAehujDgBAgeoAABS0bMIih2E33HDDJR68zjrrRPjmm28i5PPqv/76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4UfOq3/66acRrrrqqgh33313hJzvuPnmmyPkypp8PBdA39ID0wq9f6mFUQcAoEB1AAAKunHC4sADD4yw0UYbRchx+Bwbz9CTe0k3ywH5c889t+Gl/CmOPvrott6eMzKbbrppw0s77rhjhNwEvB35gKy99947QvNEzPbbbx/hgQceiLDtttsu8czN8tFS+facp0gbbLBBhPx8muVakt122y3C2muv3XDMEUccESG3LMn5lyFDhpRvHYClyqgDAFCgOgAABd04YZHzFLmHRYbchvv888+PcMUVV3TfnSxRzgLko5Oa5YOkSgYO/K+c/fvvv20dk1tsP/zwwxFyR48LL7yw4eBcK5HPhiqtE2k+z4gRIzrx9vT3339H+OWXX9o6Jp8AlnKlBkDf0s6qhy4uvui16ymaGXUAAApUBwCgoEf3sMhh6hdeeCFCfoc/902YO3duhOYv4X/wwQddufpKK60U4ddff42QkwgDBgzoypm7KLfYzjUO+QylZnnPufRj3rx5EUof3RZbbBEhn+CU8yaDBw+O8Pbbby/x5idOnNhwz99++22EnAqZNWtWhC233DLCsGHDGs6Tv5RczbH77rt3/KXXXnstwh577LHEe14qcl+J7tvMwtYVQM8w6gAAFKgOAEBBN05YnHLKKRGav2A/bty4CJdcckmE3IU5x+H333//CDmMP2HChAidm184+OCDI+QGE7kZdA62L5WZi1wrcfjhhy/x4LzDPDj30S59dPmsqh122CHCpEmTIowePTpCzgvkhhfNctXMlClTGm5s+PDhEXLepJ11NG+99VaEM888s+HnynmT5pdyw/Hml4YOHdrWtQC6Qx9aItFFRh0AgALVAQAoGJDfxu9t8svz+YX/Vs0m5FKCXHOxdFdYtFznPro//vgjwoorrtiS22hestHFd3XupV6rVUst+vPCiuYn8HTucT39Z5w5dd/O0f3ww+yHjDoAAAWqAwBQ0HsnLKC/6cgURn+engB6CaMOAECB6gAAFJiwAIBuUVoE1IcYdQAAClQHAKCgRzfdBoBlVfP0RO6z046+OIVh1AEAKFAdAIACExYA0C3Gjx+/tG+hWxh1AAAKVAcAoMAjoQCAAqMOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFKgOAECB6gAAFPwPvq16z7besIEAAAAASUVORK5CYII=" alt="起動直後の表示（待機中）。経過時間 0:00:00.0、音量は -60 dB の床。" width="234" style="image-rendering:pixelated"><figcaption>起動直後の表示（待機中）。経過時間 0:00:00.0、音量は -60 dB の床。</figcaption></figure>
+</section><section id="seg-2">
+<h2><span class="no">2</span> 操作と状態遷移（Start ボタン → Recorder::start の呼び出し）</h2>
+<div class="codelabel"><code>src/main.cpp:196-218</code></div>
+<pre class="code"><code>        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) &amp;&amp; hit) {
+            switch (*hit) {
+                case vr::ui::Button::Start:
+                    if (en.start &amp;&amp; cleanupDone.load() &amp;&amp; !waylandSession) {
+                        vr::RecordOptions opt;
+                        if (!mics.empty()) opt.micId = mics[micIndex % mics.size()].id;
+                        recMicName = micLabel(mics, micIndex);
+                        opt.useMic = !mics.empty();
+                        vr::RecorderError err{};
+                        std::string detail;
+                        if (recorder.start(opt, err, detail)) {
+                            state = vr::nextState(state, vr::RecEvent::Start).value_or(state);</code></pre>
+<div class="codelabel"><code>src/app/state_machine.cpp:5-25</code>（抜粋）</div>
+<pre class="code"><code>std::optional&lt;RecState&gt; nextState(RecState state, RecEvent event) {
+    switch (state) {
+        case RecState::Idle:
+            if (event == RecEvent::Start) return RecState::Recording;
+            return std::nullopt;
+        case RecState::Recording:
+            if (event == RecEvent::Pause) return RecState::Paused;
+            if (event == RecEvent::Stop) return RecState::Stopping;
+            return std::nullopt;
+        ...</code></pre>
+<h3>日本語解説</h3><ul><li>ボタンの押下は UI スレッドで処理する。開始できるのは、ボタンが有効（<code>en.start</code>）で、掃除が終わり、Wayland ではないときだけ。</li><li>状態の変更は <code>nextState</code> に任せる。不正な遷移は <code>std::nullopt</code> になり、状態は変わらない。</li><li>開始に失敗したら <code>logFailure</code> で stderr に詳細を出し、下段に文言を出す。</li></ul>
+<h3>English commentary</h3><p>Button handling runs on the UI thread. A start is accepted only when the button is enabled, the startup cleanup has finished and the session is not Wayland. The state change is delegated to a pure function (<code>nextState</code>), which returns no value for an invalid transition, so the state cannot move illegally. Start failures are logged to stderr and shown as a short message.</p>
+<h3>該当仕様</h3><ul><li>設計 4.1 章（状態: IDLE / RECORDING / PAUSED / STOPPING）</li><li>設計 2.5 章（エラー文言）、設計 13 章（stderr へのログ）</li><li>機能 F-001（録音を開始）、F-017（開始ボタンの連打防止）</li></ul>
+<h3>実行結果</h3>
+<figure><img src="data:image/png;base64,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" alt="録画中（開始から約 16 秒）。下段の ■ が停止、⏸ が一時停止。窓は録画中に最小化されるが、この確認では窓を戻して撮った。" width="234" style="image-rendering:pixelated"><figcaption>録画中（開始から約 16 秒）。下段の ■ が停止、⏸ が一時停止。窓は録画中に最小化されるが、この確認では窓を戻して撮った。</figcaption></figure>
+</section><section id="seg-3">
+<h2><span class="no">3</span> 録画の開始（Recorder::start）</h2>
+<div class="codelabel"><code>src/app/recorder.cpp:361-390</code>（抜粋）</div>
+<pre class="code"><code>bool Recorder::start(const RecordOptions&amp; options, RecorderError&amp; err, std::string&amp; detail) {
+    Impl&amp; m = *impl_;
+    if (m.running) { ... }
+    ...
+    // 保存先と空き容量（design.md 9、10.1 章）
+    if (platform::userDataDir(m.baseDir) != platform::Result::Ok) { ... }
+    if (platform::downloadsDir(m.downloads) != platform::Result::Ok) { ... }
+    std::uint64_t freeB = 0;
+    if (platform::freeBytes(m.baseDir, freeB) != platform::Result::Ok || !canStartRecording(freeB)) {
+        err = RecorderError::DiskStart;
+        detail = m.baseDir.string();
+        return false;
+    }</code></pre>
+<div class="codelabel"><code>src/app/recorder.cpp:392-404</code>（抜粋）</div>
+<pre class="code"><code>    const std::time_t now = std::time(nullptr);
+    const std::tm tm = localTime(now);
+    char iso[32] = {};
+    std::strftime(iso, sizeof iso, "%Y-%m-%dT%H:%M:%S", &amp;tm);
+    m.startedAt = iso;   // design.md 10.3: "YYYY-MM-DDTHH:MM:SS"
+    m.recDir = m.baseDir / recordingDirName(tm);
+    std::error_code ec;
+    std::filesystem::create_directories(m.recDir, ec);</code></pre>
+<div class="codelabel"><code>src/app/recorder.cpp:494-503</code></div>
+<pre class="code"><code>    m.state = StateInfo{};
+    m.state.startedAt = m.startedAt;
+    m.state.encoder = m.encoderName;
+    m.saveState("recording", std::nullopt);
+
+    m.running = true;
+    m.videoThread = std::thread([&amp;m] { m.videoLoop(); });
+    m.audioThread = std::thread([&amp;m] { m.audioLoop(); });
+    return true;</code></pre>
+<h3>日本語解説</h3><ul><li>保存先（userData と Downloads）を決め、空き容量が 6 GiB 以上あるか確かめる。足りなければ録画を始めない。</li><li>録画フォルダ <code>recording-YYYYMMDD_HHMMSS/</code> を作る。中の <code>state.json</code> は、開始時刻とともに <code>recording</code> で書く。</li><li>画面、符号化器、マイク、スピーカーを順に開く（セグメント 4〜9 で詳しく扱う）。</li><li>最後に映像と音声の 2 本のスレッドを起動する。停止の要求はこの後で <code>stop</code> が出す。</li></ul>
+<h3>English commentary</h3><p><code>start</code> checks the disk on the user-data volume, creates a per-recording directory named after the start time, opens the capture and encoders, and writes an initial <code>state.json</code> marked <code>recording</code>. Only after every resource is open are the video and audio threads started. If any step fails, <code>start</code> returns an error and nothing keeps running.</p>
+<h3>該当仕様</h3><ul><li>設計 9 章（録画の開始前: 空き ≥ 6 GiB）、設計 10.1 章（フォルダの配置）、設計 10.3 章（state.json）</li><li>設計 14 章（定数 <code>DISK_START_MIN_BYTES</code> など）</li><li>機能 F-035（空き容量の確認）、F-021（画面を録画する）</li></ul>
+<h3>実行結果</h3>
+<details class="io" open><summary>関数単体の入出力（実行結果）</summary><pre>recordingDirName = "recording-20261209_143025"
+screenFileName   = "screen_20261209_143025.mp4"
+segmentFileName(1) = "seg-0001.bin", segmentFileName(12) = "seg-0012.bin"</pre></details>
+</section><section id="seg-4">
+<h2><span class="no">4</span> 映像スレッド（周期と fps の段階）</h2>
+<div class="codelabel"><code>src/app/recorder.cpp:98-131</code>（抜粋）</div>
+<pre class="code"><code>void Recorder::Impl::videoLoop() {
+    ...
+    const bool omitDuplicates = video::parseAvcC(h264-&gt;extradata(), ps);
+    RepeatDetector repeats;
+    std::int64_t lastKeyTick = -config::kIdrIntervalTicks;   // 直前の I フレームの時刻（最初のフレームは必ず I）
+
+    std::int64_t tick = 0;                    // 次のフレームの時刻（config::kTickRate の単位）
+    std::uint64_t frameCount = 0;             // 符号化したフレームの数
+    int level = 0;                            // fps の段（pacing::kFpsLevels の番号）
+    int fps = pacing::kFpsLevels[level];
+    int step = pacing::frameStepTicks(fps);
+    auto period = std::chrono::microseconds(1000000 / fps);
+    ...
+    while (!stopRequested.load()) {
+        next += period;
+        // 遅れた周期は取り戻さない（続けて取らない）。過ぎた時刻は飛ばし、次の時刻に 1 回だけ取る（設計 6.1 章）
+        const auto late = Clock::now();
+        while (next &lt;= late) next += period;
+        std::this_thread::sleep_until(next);
+        if (paused.load()) {
+            cpuSampleAt = Clock::now();   // 一時停止中の CPU は数えない
+            ...
+            continue;
+        }</code></pre>
+<div class="codelabel"><code>src/app/recorder.cpp:138-159</code>（CPU 監視による段の変更、抜粋）</div>
+<pre class="code"><code>        if (cpuOk &amp;&amp; now - cpuSampleAt &gt;= std::chrono::seconds(1)) {
+            ...
+                const double percent = pacing::cpuPercent(cpuNow - cpuLast, wall, cores);
+                const int nextLv = pacing::nextLevel(level, percent);
+                if (nextLv != level) {
+                    level = nextLv;
+                    fps = pacing::kFpsLevels[level];
+                    step = pacing::frameStepTicks(fps);
+                    period = std::chrono::microseconds(1000000 / fps);
+                    fpsNow = fps;
+                    std::lock_guard&lt;std::mutex&gt; lock(stateMu);
+                    state.fpsChanges.emplace_back(tick, fps);   // 変えた時刻と、新しい fps を記録する
+                }</code></pre>
+<h3>日本語解説</h3><ul><li>フレームの時刻は壁時計ではなく <code>tick</code>（1/40 秒単位）で数える。10fps の 1 フレームは 4 単位である。</li><li>周期が遅れたときは、遅れを取り戻すために連続して取らず、過ぎた周期を捨てて次の時刻に 1 回だけ取る。</li><li>1 秒ごとに CPU 使用率を測り、10% を超えたら段を 1 つ下げる（10 → 8 → 5fps）。下げたことは <code>state.fpsChanges</code> に「tick と新しい fps」として記録する。段は戻さない。</li><li>一時停止中は tick も CPU の計測も進めない。</li></ul>
+<h3>English commentary</h3><p>Frame timing is kept in ticks of 1/40 s, so the timestamp counts only recorded frames and the rate can change without changing the time unit. If a period is missed, the loop skips the lost slots instead of catching up. Every second the process CPU share is compared with a 10 % limit; exceeding it lowers the frame-rate level once (10 → 8 → 5 fps), and the change is written to <code>fpsChanges</code>. Paused time is excluded from both timing and CPU sampling.</p>
+<h3>該当仕様</h3><ul><li>設計 5.1 章（時刻の基準）、設計 6.1 章（取得周期と、遅れたときの扱い）</li><li>設計 6.3 章（CPU 使用率の監視。10% を超えたら 10 → 8 → 5fps）、設計 10.3 章（<code>fpsChanges</code>）</li><li>設計 14 章（<code>TICK_RATE</code> = 40）</li><li>機能 F-023（10fps の CFR）、F-034（フレームレートの扱い: 定数。CPU 段階のみ）</li></ul>
+<h3>実行結果</h3>
+<figure><img src="data:image/png;base64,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" alt="一時停止中（経過時間 0:00:22.1）。ボタンは ▶（再開）に変わる。" width="234" style="image-rendering:pixelated"><figcaption>一時停止中（経過時間 0:00:22.1）。ボタンは ▶（再開）に変わる。</figcaption></figure>
+<details class="io" open><summary>関数単体の入出力（実行結果）</summary><pre>cpuPercent(cpu=0.5 s, wall=1.0 s, cores=4) = 12.50
+nextLevel(level=0, percent=12.5) = 1  (10 fps -&gt; 8 fps)
+nextLevel(level=0, percent=9.0)  = 0  (no change)
+nextLevel(level=2, percent=50.0) = 2  (5 fps is the last level)
+frameStepTicks(10) = 4, frameStepTicks(8) = 5, frameStepTicks(5) = 8</pre></details>
+</section><section id="seg-5">
+<h2><span class="no">5</span> 画面取得（X11 の grab）</h2>
+<div class="codelabel"><code>src/platform/linux/screen_capture.cpp:203-226</code></div>
+<pre class="code"><code>    Result grab(std::uint8_t* dst, std::size_t bytes, int widthPx, int heightPx) override {
+        if (!dpy_ || widthPx != rect_.w || heightPx != rect_.h) return Result::Failed;
+        if (bytes &lt; static_cast&lt;std::size_t&gt;(widthPx) * heightPx * 4) return Result::Failed;
+        const Window root = DefaultRootWindow(dpy_);
+
+        // X のエラーは非同期に届くため、取得の後で XSync して、この取得のエラーが増えたかを見る
+        const unsigned long errorsBefore = gXErrorCount.load();
+        if (useShm_ &amp;&amp; image_) {
+            const bool sent = XShmGetImage(dpy_, root, image_, rect_.x, rect_.y, AllPlanes);
+            XSync(dpy_, False);
+            if (!sent || gXErrorCount.load() != errorsBefore) return Result::Failed;
+            return convertToBgra(image_, dst, widthPx, heightPx) ? Result::Ok : Result::Failed;
+        }</code></pre>
+<div class="codelabel"><code>src/platform/linux/screen_capture.cpp:26-32</code></div>
+<pre class="code"><code>// X のエラーで既定の処理（プロセスの終了）にしない。取得のエラーは、取得の失敗として扱う（設計 13 章）
+std::atomic&lt;unsigned long&gt; gXErrorCount{0};
+
+int onXError(Display*, XErrorEvent*) {
+    gXErrorCount.fetch_add(1);
+    return 0;
+}</code></pre>
+<h3>日本語解説</h3><ul><li>取得は X11 の共有メモリ（MIT-SHM）で行い、使えなければ <code>XGetImage</code> にする。取得先はプライマリ画面の矩形だけである。</li><li>X のエラーは既定の処理では終了してしまうので、カウントするだけの処理に置き換えている。取得の前後でカウントを比べ、増えていれば「取得失敗」とする。</li><li>寸法が開始時と違うときは失敗にする（録画中は寸法を変えない前提）。</li><li>映像スレッドは失敗が続くと（fps × 3 回 = 3 秒）録画を <code>ERR_CAPTURE_FAILED</code> で止める（<code>recorder.cpp:162-168</code>）。</li></ul>
+<h3>English commentary</h3><p>The Linux grab reads the primary RandR output through MIT-SHM (falling back to <code>XGetImage</code>) and converts the 24/32-bit little-endian pixels to BGRA. X protocol errors arrive asynchronously, so the error handler only counts them and the caller compares the counter before and after the grab. Three seconds of consecutive failures stop the recording with a capture-failure cause.</p>
+<h3>該当仕様</h3><ul><li>設計 7 章（画面取得の枠: 最初の取得の失敗は CAPTURE_DENIED、録画中 3 秒の連続失敗は CAPTURE_FAILED）</li><li>Linux 2 章（画面取得の実装）、設計 6.1 章（取得した画素は BGRA）</li><li>機能 F-028（プライマリ画面）、F-033（取得失敗の検知）</li></ul>
+<h3>実行結果</h3>
+<p class="note">この解説の実行では、画面取得を単体で呼ばず、実機の録画（上の実行画面）で動作を確認した。</p>
+</section><section id="seg-6">
+<h2><span class="no">6</span> 縮小と色変換（Letterbox）</h2>
+<div class="codelabel"><code>src/video/letterbox.cpp:32-47</code>（抜粋）</div>
+<pre class="code"><code>    // 縦横比を保った最大の大きさ。色差は 2×2 単位なので、偶数に揃える。
+    const double sx = static_cast&lt;double&gt;(dstWidth) / srcWidth;
+    const double sy = static_cast&lt;double&gt;(dstHeight) / srcHeight;
+    const double s = std::min(sx, sy);
+    int fw = static_cast&lt;int&gt;(srcWidth * s) &amp; ~1;
+    int fh = static_cast&lt;int&gt;(srcHeight * s) &amp; ~1;
+    ...
+    impl-&gt;offX = ((dstWidth - fw) / 2) &amp; ~1;
+    impl-&gt;offY = ((dstHeight - fh) / 2) &amp; ~1;
+
+    impl-&gt;sws = sws_getContext(srcWidth, srcHeight, AV_PIX_FMT_BGRA, fw, fh, AV_PIX_FMT_YUV420P,
+                               SWS_BILINEAR, nullptr, nullptr, nullptr);</code></pre>
+<div class="codelabel"><code>src/video/letterbox.cpp:64-79</code>（抜粋）</div>
+<pre class="code"><code>    // 余白を黒にする。
+    std::memset(yPlane, 16, ySize);
+    std::memset(uPlane, 128, ySize / 2);
+
+    // 縮小して、中央の位置へ直接書く。
+    ...
+    const int rows = sws_scale(m.sws, srcData, srcStride, 0, m.srcH, dstData, dstStride);
+    return rows == m.fitH;</code></pre>
+<h3>日本語解説</h3><ul><li>縦横比を保つ最大の大きさ（<code>fw</code>、<code>fh</code>）を求め、偶数に揃える（色差が 2×2 単位のため）。中央に寄せるオフセットも偶数にする。</li><li>出力は 1920×1080 の <code>yuv420p</code>。余白は黒（Y=16、U=V=128、リミテッドレンジ）。</li><li>libswscale は縮小と色変換を 1 回で行い、結果を余白の中央へ直接書く。</li></ul>
+<h3>English commentary</h3><p>Letterboxing keeps the aspect ratio of the captured screen, rounds the fitted size and the offsets to even numbers because 4:2:0 chroma has 2×2 granularity, and fills the margins with limited-range black. libswscale converts BGRA to limited-range YUV 4:2:0 and writes straight into the centred area, so no intermediate buffer is needed.</p>
+<h3>該当仕様</h3><ul><li>設計 6.1 章（縦横比を保ち、余白は黒（Y=16、U=V=128）、<code>yuv420p</code>（リミテッドレンジ）、<code>yuvj420p</code> は使わない）</li><li>機能 F-024（H.264 の mp4 形式）</li></ul>
+<h3>実行結果</h3>
+<details class="io" open><summary>関数単体の入出力（実行結果）</summary><pre>Letterbox 640x480 -&gt; 1920x1080: frameBytes = 3110400 (= 1920*1080*3/2)
+top-left pixel Y = 16 (letterbox black = 16), centre Y (gray 100 input) = 102</pre></details>
+</section><section id="seg-7">
+<h2><span class="no">7</span> 同一フレームの判定と符号化（videoLoop の後半、RepeatDetector、H264Encoder）</h2>
+<div class="codelabel"><code>src/app/recorder.cpp:173-211</code>（抜粋）</div>
+<pre class="code"><code>        if (!sink-&gt;selectForFrame(static_cast&lt;std::uint64_t&gt;(tick))) { ... }
+        // 前の時刻と同じ画面は符号化せず、印（REPEAT）だけを残す。
+        // ただし、前の I フレームから 3 秒以上たったら、同じ画面でも I フレームを作る
+        const bool keyDue = tick - lastKeyTick &gt;= config::kIdrIntervalTicks;
+        const bool same = omitDuplicates &amp;&amp; repeats.isRepeat(yuv);
+        if (same &amp;&amp; !keyDue) {
+            Record rec;
+            rec.type = RecordType::Repeat;
+            rec.timestamp = tick;
+            if (!sink-&gt;write(rec)) { ... }
+        } else {
+            packets.clear();
+            if (!h264-&gt;encode(yuv.data(), tick, packets, keyDue)) { ... }
+            for (auto&amp; p : packets) {
+                if (p.keyframe) lastKeyTick = p.pts;
+                Record rec;
+                rec.type = RecordType::Video;
+                rec.flags = p.keyframe ? kFlagKeyframe : 0;
+                rec.timestamp = p.pts;
+                rec.data = std::move(p.data);
+                ...</code></pre>
+<div class="codelabel"><code>src/video/repeat.cpp:7-14</code></div>
+<pre class="code"><code>bool RepeatDetector::isRepeat(const std::vector&lt;std::uint8_t&gt;&amp; frame) {
+    if (!prev_.empty() &amp;&amp; prev_.size() == frame.size() &amp;&amp;
+        std::memcmp(prev_.data(), frame.data(), frame.size()) == 0) {
+        return true;
+    }
+    prev_ = frame;
+    return false;
+}</code></pre>
+<div class="codelabel"><code>src/video/h264_encoder.cpp:131-156</code>（抜粋）</div>
+<pre class="code"><code>bool H264Encoder::encode(const std::uint8_t* yuv, std::int64_t pts, std::vector&lt;EncodedPacket&gt;&amp; out,
+                         bool forceKeyframe) {
+    ...
+    m.frame-&gt;pts = pts;
+    m.frame-&gt;pict_type = forceKeyframe ? AV_PICTURE_TYPE_I : AV_PICTURE_TYPE_NONE;
+    if (avcodec_send_frame(m.ctx.get(), m.frame.get()) &lt; 0) return false;
+    m.drain(out);
+    return true;
+}</code></pre>
+<h3>日本語解説</h3><ul><li>同一判定は、縮小後の <code>yuv420p</code> 全体を前フレームと <code>memcmp</code> で比べる。完全一致のときだけ同じとする。</li><li>同じ画面なら符号化せず、時刻だけの <code>REPEAT</code> 印を書く。多重化のときに P_Skip のスライスを組む（セグメント 15）。</li><li>ただし、前の I フレームから 3 秒以上たっていれば、同じ画面でも符号化して I フレームにする。途中からの再生とシークのためである。</li><li>SPS/PPS が読めない符号化器では <code>omitDuplicates</code> が false になり、全フレームを符号化する。</li><li>符号化は <code>libx264</code> で行う（<code>h264_encoder.cpp:63-67</code>）。設定は <code>preset=veryfast</code>、<code>tune=zerolatency</code>、CAVLC、<code>bframes=0</code>、ビットレート 3 Mbps（<code>:99-106</code>）。</li></ul>
+<h3>English commentary</h3><p>A frame identical to the previous one is recorded as a zero-length <code>REPEAT</code> marker instead of being encoded, which saves encoder CPU. To keep random access possible, an I-frame is forced when three seconds have passed since the last one. If the encoder's parameter sets cannot be read, duplicate omission is disabled and every frame is encoded. The encoder is libx264 only in the current code; hardware candidates are not yet implemented.</p>
+<h3>該当仕様</h3><ul><li>設計 6.2 章（同一フレームの扱い、<code>RepeatDetector</code>、SPS/PPS が読めないときは省略しない）</li><li>設計 6.3 章（GOP: 3 秒ごとの I フレーム、CAVLC、B フレームなし、3 Mbps、<code>repeat-headers=0</code>、HW 候補の順）</li><li>設計 8.4 章（P_Skip の理由と CAVLC の必要性）</li><li>機能 F-037（同じ画面のフレームは保存しない）、F-036（符号化の HW / CPU。現状は libx264 のみ）</li></ul>
+<h3>実行結果</h3>
+<details class="io" open><summary>関数単体の入出力（実行結果）</summary><pre>encoder name = libx264
+avcC (extradata) (42 bytes): 00 00 00 01 67 64 00 28 ac b4 03 c0 11 3f 2e 02 d4 18 18 19 00 00 03 00 ...
+parseAvcC -&gt; true: log2MaxFrameNum = 4, picSizeInMbs = 8160, numRefIdxDefault = 1, weightedPred = true, deblockControl = true
+makeSkipPicture(frame_num = 1) (11 bytes): 00 00 00 01 41 9a 26 3c 00 3f c3
+frameNumFor(picIndex=5, lastIdr=0, 4)   = 5
+frameNumFor(picIndex=17, lastIdr=16, 4) = 1  (wraps at 16)
+frameNumFor(picIndex=16, lastIdr=16, 4) = 0  (IDR is 0)</pre></details>
+<details class="io" open><summary>関数単体の入出力（実行結果）</summary><pre>  frame 0 (A): encoded -&gt; 7207 bytes, keyframe = true, pts = 0
+  frame 1 (A): repeat -&gt; REPEAT record, not encoded
+  frame 2 (A): repeat -&gt; REPEAT record, not encoded
+  frame 3 (B): encoded -&gt; 94 bytes, keyframe = false, pts = 12
+encoded packets = 2 of 4 frames</pre></details>
+</section><section id="seg-8">
+<h2><span class="no">8</span> セグメントへの書き込み（SegmentSink と SegmentWriter）</h2>
+<div class="codelabel"><code>src/record/segment_sink.cpp:39-57</code></div>
+<pre class="code"><code>bool SegmentSink::selectForFrame(std::uint64_t tick) {
+    std::lock_guard&lt;std::mutex&gt; lock(mu_);
+    const auto want = static_cast&lt;std::uint32_t&gt;(tick / static_cast&lt;std::uint64_t&gt;(config::kSegmentTicks) + 1);
+    if (current_ &amp;&amp; want == currentIndex_) return !failed_;
+    return openSegment(want) &amp;&amp; !failed_;
+}
+
+bool SegmentSink::write(const Record&amp; record) {
+    std::lock_guard&lt;std::mutex&gt; lock(mu_);
+    if (failed_) return false;
+    if (!current_) {
+        if (!openSegment(1)) return false;
+    }
+    if (!current_-&gt;write(record)) {
+        failed_ = true;
+        return false;
+    }
+    return true;
+}</code></pre>
+<div class="codelabel"><code>src/record/segment.cpp:50-64</code>（レコードの書き込み）</div>
+<pre class="code"><code>bool SegmentWriter::write(const Record&amp; record) {
+    std::uint8_t header[kRecordHeaderSize] = {};
+    header[0] = static_cast&lt;std::uint8_t&gt;(record.type);
+    header[1] = record.flags;
+    putU32(header + 4, static_cast&lt;std::uint32_t&gt;(record.data.size()));
+    putU64(header + 8, static_cast&lt;std::uint64_t&gt;(record.timestamp));
+    out_.write(reinterpret_cast&lt;const char*&gt;(header), kRecordHeaderSize);
+    if (!record.data.empty()) {
+        out_.write(reinterpret_cast&lt;const char*&gt;(record.data.data()),
+                   static_cast&lt;std::streamsize&gt;(record.data.size()));
+    }
+    ...</code></pre>
+<h3>日本語解説</h3><ul><li>セグメントの番号は映像の tick から決まる。<code>tick / 7200 + 1</code>（3 分ごと）。映像のフレームを書く前に <code>selectForFrame</code> で切り替える。</li><li>ファイルは <code>seg-NNNN.bin</code>。先頭 16 バイトに <code>"VRSG"</code>、バージョン 1、番号を書く。各レコードは 16 バイトのヘッダ（種別、フラグ、長さ、タイムスタンプ）に続けてデータを書く。</li><li>書き込み失敗は <code>failed_</code> に記録し、以後の書き込みを拒否する。停止時に <code>stopCause = 3</code>（書き込み失敗）になる。</li><li>設定（avcC と OpusHead）は、セグメント 1 の先頭へ必ず書く（<code>openSegment</code>、<code>:28-35</code>）。</li></ul>
+<h3>English commentary</h3><p>Segments are chosen from the video tick (3 minutes = 7200 ticks), so a segment boundary does not depend on the wall clock. Each file starts with a 16-byte header (<code>VRSG</code>, version, index) followed by fixed 16-byte record headers and payloads, all little-endian. The sink latches the first write error and refuses further writes, which the recorder turns into a write-failure stop. The codec configuration records are written at the start of segment 1 only.</p>
+<h3>該当仕様</h3><ul><li>設計 10.1 章（セグメントの区切り: 時刻で決める）、設計 10.2 章（セグメントのバイナリ形式）</li><li>設計 13 章（<code>ERR_WRITE_FAILED</code>）、設計 4.2 章 3 項（書き込み失敗は mp4 を作らない）</li><li>機能 F-030（3 分単位で一時ファイルへ書き出す）</li></ul>
+<h3>実行結果</h3>
+<details class="io" open><summary>関数単体の入出力（実行結果）</summary><pre>wrote seg-0001.bin, bytes = 92 (16 file header + 4 records: 16+3, 16+6, 16+0, 16+3)
+first 32 bytes (32 bytes): 56 52 53 47 01 00 00 00 01 00 00 00 00 00 00 00 10 00 00 00 03 00 00 00 00 00 00 00 00 00 00 00
+  read type = 16, flags = 0, timestamp = 0, data = 3 bytes
+  read type = 1, flags = 1, timestamp = 0, data = 6 bytes
+  read type = 3, flags = 0, timestamp = 4, data = 0 bytes
+  read type = 2, flags = 0, timestamp = 0, data = 3 bytes
+reader ok = true, segment index = 1</pre></details>
+</section><section id="seg-9">
+<h2><span class="no">9</span> 音声スレッド（混合と符号化の周期）</h2>
+<div class="codelabel"><code>src/app/recorder.cpp:296-325</code>（抜粋）</div>
+<pre class="code"><code>void Recorder::Impl::audioLoop() {
+    constexpr std::size_t kSamples = config::kOpusFrameSamples;
+    std::vector&lt;float&gt; mic(kSamples), spk(kSamples), out(kSamples);
+    ...
+    while (!stopRequested.load()) {
+        next += period;
+        std::this_thread::sleep_until(next);
+        ...
+        micRing.pop(mic.data(), kSamples);
+        speakerRing.pop(spk.data(), kSamples);
+        if (speakerRing.overflowed() || micRing.overflowed()) {
+            stopCause = 4;
+            stopRequested = true;
+            break;
+        }
+        if (paused.load()) continue;   // 一時停止中は入力を捨てる（時刻も進めない）</code></pre>
+<div class="codelabel"><code>src/app/recorder.cpp:327-347</code></div>
+<pre class="code"><code>        audio::mixFrame(mic.data(), spk.data(), out.data(), kSamples, muted.load());
+        level = audio::rmsDb(out.data(), kSamples);
+        packets.clear();
+        if (!opus-&gt;encode(out.data(), static_cast&lt;int&gt;(kSamples), static_cast&lt;std::int64_t&gt;(sampleIndex), packets)) {
+            stopCause = 3;
+            stopRequested = true;
+            break;
+        }
+        for (auto&amp; p : packets) {
+            Record rec;
+            rec.type = RecordType::Audio;
+            rec.timestamp = p.pts;
+            rec.data = std::move(p.data);
+            if (!sink-&gt;write(rec)) { ... }
+        }
+        sampleIndex += kSamples;</code></pre>
+<div class="codelabel"><code>src/audio/mixer.cpp:8-14</code>、<code>:16-23</code></div>
+<pre class="code"><code>void mixFrame(const float* mic, const float* speaker, float* out, std::size_t n, bool muteMic) {
+    for (std::size_t i = 0; i &lt; n; ++i) {
+        const float m = muteMic ? 0.0f : mic[i];
+        const float s = speaker[i];
+        out[i] = std::clamp(m + s, -1.0f, 1.0f);
+    }
+}
+// rmsDb: 20 * log10(rms)、下限 -60 dB</code></pre>
+<h3>日本語解説</h3><ul><li>音声は 960 サンプル（20 ms）ごとに処理する。周期は <code>sleep_until</code> で一定に保つ。</li><li>マイクとスピーカーのリングバッファから 960 サンプルずつ取り出す。足りない分は 0 で埋まる（<code>SampleRing::pop</code>）。</li><li>リングが溢れたら録画を止める（<code>stopCause = 4</code>、音声の溢れ）。溢れは、処理が追いつかないことを示すため、音を捨てて続けない。</li><li>一時停止中は取り出して捨て、<code>sampleIndex</code> を増やさない。これで一時停止の時間が音声の時刻に入らない。</li><li>混合は <code>clamp(mic × (not muted) + speaker, -1, 1)</code>。ミュートはマイクだけを 0 にする。</li><li>音量（dB）は混合後の RMS から求め、画面に出す。</li></ul>
+<h3>English commentary</h3><p>The audio thread runs a fixed 20 ms cadence. Each iteration pops one frame from each source ring (zero-filled if short), checks for overflow, drops input while paused without advancing the sample index, mixes with clipping, updates the displayed level, and encodes. Mute zeroes only the microphone. An overflow means the consumer fell behind, so the recording is stopped rather than silently losing audio.</p>
+<h3>該当仕様</h3><ul><li>設計 5 章（音声スレッド: 20 ms ごと。リングバッファが溢れたら止めて <code>ERR_AUDIO_OVERFLOW</code>）</li><li>設計 8.1 章（入力とリングバッファ 2 秒分）、設計 8.2 章（混合式、不足時は 0、ミュートの範囲、960 サンプル）</li><li>設計 8.3 章（<code>sample_index</code>、一時停止中は増やさない）</li><li>設計 2.3 章（音量。混合後の RMS）</li><li>機能 F-009（一時停止中は音量 0）、F-041（マイクのミュート）、F-008（音量の表示）</li></ul>
+<h3>実行結果</h3>
+<details class="io" open><summary>関数単体の入出力（実行結果）</summary><pre>input mic = [0.5, -0.5, 0.9, 0.0], speaker = [0.4, -0.6, 0.4, 0.0], muteMic = false
+output    = [0.90, -1.00, 1.00, 0.00]
+same input, muteMic = true
+output    = [0.40, -0.60, 0.40, 0.00]</pre></details>
+<details class="io" open><summary>関数単体の入出力（実行結果）</summary><pre>input [0.5 x4]      -&gt; -6.0206 dB
+input [0.0 x4]      -&gt; -60.0000 dB (floor)
+input [0.0001 x4]   -&gt; -60.0000 dB (clamped to the -60 dB floor)</pre></details>
+</section><section id="seg-10">
+<h2><span class="no">10</span> 音声の取得（AudioCapture）と SampleRing</h2>
+<div class="codelabel"><code>src/audio/capture.cpp:29-35</code>（コールバック）</div>
+<pre class="code"><code>void onData(ma_device* device, void*, const void* input, ma_uint32 frameCount) {
+    auto* impl = static_cast&lt;AudioCapture::Impl*&gt;(device-&gt;pUserData);
+    if (impl &amp;&amp; impl-&gt;dest &amp;&amp; input) {
+        impl-&gt;dest-&gt;push(static_cast&lt;const float*&gt;(input), frameCount);
+        impl-&gt;lastDataMs = nowMs();
+    }
+}</code></pre>
+<div class="codelabel"><code>src/audio/sample_ring.hpp:18-39</code>（抜粋）</div>
+<pre class="code"><code>    void push(const float* data, std::size_t n) {
+        std::lock_guard&lt;std::mutex&gt; lock(mu_);
+        for (std::size_t i = 0; i &lt; n; ++i) {
+            if (count_ == buf_.size()) {
+                overflowed_ = true;
+                return;
+            }
+            buf_[(head_ + count_) % buf_.size()] = data[i];
+            ++count_;
+        }
+    }
+
+    std::size_t pop(float* out, std::size_t n) {
+        std::lock_guard&lt;std::mutex&gt; lock(mu_);
+        const std::size_t take = std::min(n, count_);
+        ...
+        std::fill(out + take, out + n, 0.0f);
+        return take;
+    }</code></pre>
+<h3>日本語解説</h3><ul><li>miniaudio のコールバックは音声の取得スレッドで呼ばれる。ここでは押し込むだけで、重い処理はしない。</li><li><code>lastDataMs</code> に最後にデータが届いた時刻を記録する。マイクの切断判定（セグメント 12）で使う。</li><li>リングバッファは 2 秒分（48000 × 2 サンプル）。マイクとスピーカーは別々に持つ。</li><li>入りきらない分は捨て、<code>overflowed_</code> を立てる。</li></ul>
+<h3>English commentary</h3><p>The miniaudio callback only pushes samples into a mutex-protected ring of two seconds per source and stamps the arrival time, which the device monitor uses to detect disconnection. When the ring is full, extra samples are discarded and an overflow flag is raised for the audio thread to act on.</p>
+<h3>該当仕様</h3><ul><li>設計 5 章（miniaudio のコールバック。リングバッファは 2 秒分）、設計 8.1 章</li><li>機能 F-010（マイクを選択）、F-022（映像に音声を含める）</li></ul>
+<h3>実行結果</h3>
+<details class="io" open><summary>関数単体の入出力（実行結果）</summary><pre>push [1, 2, 3]; pop(5) returns 3, out = [1, 2, 3, 0, 0], overflowed = false
+push [1..6] into an empty ring of 4 -&gt; overflowed = true (the extra samples are dropped)</pre></details>
+</section><section id="seg-11">
+<h2><span class="no">11</span> 音声の符号化（OpusEncoder）</h2>
+<div class="codelabel"><code>src/audio/opus_encoder.cpp:84-94</code></div>
+<pre class="code"><code>bool OpusEncoder::encode(const float* samples, int frameSamples, std::int64_t pts,
+                         std::vector&lt;EncodedPacket&gt;&amp; out) {
+    Impl&amp; m = *impl_;
+    if (frameSamples != m.frameSize) return false;
+    if (av_frame_make_writable(m.frame.get()) &lt; 0) return false;
+    std::memcpy(m.frame-&gt;data[0], samples, sizeof(float) * static_cast&lt;std::size_t&gt;(frameSamples));
+    m.frame-&gt;pts = pts;
+    if (avcodec_send_frame(m.ctx.get(), m.frame.get()) &lt; 0) return false;
+    m.drain(out);
+    return true;
+}</code></pre>
+<div class="codelabel"><code>src/audio/opus_encoder.cpp:47-62</code>（抜粋）</div>
+<pre class="code"><code>    c-&gt;sample_rate = sampleRate;
+    av_channel_layout_default(&amp;c-&gt;ch_layout, 1);
+    c-&gt;sample_fmt = AV_SAMPLE_FMT_FLT;
+    c-&gt;time_base = AVRational{1, sampleRate};
+    c-&gt;bit_rate = bitrate;
+    c-&gt;flags |= AV_CODEC_FLAG_GLOBAL_HEADER;   // OpusHead を extradata に入れる</code></pre>
+<h3>日本語解説</h3><ul><li>48 kHz・モノラル・f32 のまま libopus（libavcodec 経由）へ渡す。ビットレートは 128 kbps。</li><li>960 サンプル以外は受け付けない（周期と一致させるため）。</li><li>出力の各パケットは独立に復号できるので、フラグは常に「キーフレーム」とする。</li><li><code>OpusHead</code> は extradata に入り、セグメント 1 の CONFIG 記録として保存される（セグメント 3 の <code>Recorder::start</code> で作る）。</li></ul>
+<h3>English commentary</h3><p>The encoder takes 960-sample float frames at 48 kHz mono and produces Opus packets at 128 kbps. Each Opus packet is independently decodable, so every packet is marked as a keyframe. The <code>OpusHead</code> configuration (extradata) is stored once as a CONFIG record for the muxer.</p>
+<h3>該当仕様</h3><ul><li>設計 8.2 章（libopus、960 サンプル、128 kbps、VBR は FFmpeg の既定）</li><li>設計 10.2 章（CONFIG 種別 2 = OpusHead）、設計 11 章（音声ストリーム: OPUS、48000、1 ch）</li></ul>
+<h3>実行結果</h3>
+<details class="io" open><summary>関数単体の入出力（実行結果）</summary><pre>OpusHead (extradata) (19 bytes): 4f 70 75 73 48 65 61 64 01 01 38 01 80 bb 00 00 00 00 00
+encode 960 samples at pts -312 -&gt; 3 bytes, keyframe = true
+encode 960 samples at pts 648 -&gt; 554 bytes, keyframe = true</pre></details>
+</section><section id="seg-12">
+<h2><span class="no">12</span> デバイスの監視（マイクの切断、スピーカーの切り替え）</h2>
+<div class="codelabel"><code>src/app/recorder.cpp:235-255</code>（既定の出力先の切り替え、抜粋）</div>
+<pre class="code"><code>void Recorder::Impl::checkSpeakerSwitch() {
+    std::string sink;
+    if (platform::defaultSinkName(sink) != platform::Result::Ok) return;
+    const std::string monitor = sink + ".monitor";
+    if (monitor == speakerDevice) return;
+
+    // 切り替えの前の音は捨てる（先に止めてから空にする）
+    if (speaker) speaker-&gt;stop();
+    speaker.reset();
+    speakerRing.clear();
+    speakerOk = false;
+    speakerDevice.clear();
+
+    int native = 0;
+    auto next = audio::AudioCapture::open(monitor, config::kAudioRate, speakerRing, native);
+    if (next &amp;&amp; next-&gt;start()) {
+        speaker = std::move(next);
+        speakerDevice = monitor;
+        speakerOk = true;
+    }
+}</code></pre>
+<div class="codelabel"><code>src/app/recorder.cpp:259-294</code>（マイクの切断、抜粋）</div>
+<pre class="code"><code>void Recorder::Impl::checkMic() {
+    constexpr std::int64_t kLostMs = 1500;
+    if (!micLost.load()) {
+        if (mic &amp;&amp; mic-&gt;msSinceLastData() &gt; kLostMs) {
+            mic-&gt;stop();
+            micLost = true;
+        }
+        return;
+    }
+    ...
+    if (!present) return;
+    mic.reset();
+    micRing.clear();
+    ...</code></pre>
+<h3>日本語解説</h3><ul><li>1 秒ごとに既定の出力先（pactl）を調べる。変わっていれば、古いモニターを止めて新しいモニターを開く。開けなければスピーカーは無しで録る（録画は止めない）。</li><li>マイクは、1.5 秒データが届かなければ切断とみなし、無音のまま録り続ける（画面に「Microphone disconnected」）。戻れば再開し、利用者が別のマイクを選べば、それを開く。</li></ul>
+<h3>English commentary</h3><p>Every second the audio thread checks the default PulseAudio sink. If it changed, the old monitor is stopped and the new one opened; if that fails, the recording continues with the microphone only. The microphone is treated as disconnected after 1.5 s without data. The recording continues with silence, and the device is reopened when it returns or when the user selects another one.</p>
+<h3>該当仕様</h3><ul><li>設計 8.1 章（スピーカーが取れないときはマイクだけで録り、「Cannot capture the speaker audio」を表示）</li><li>設計 2.4 章（マイク）、設計 2.5 章（「マイクが切断中（録画は続く）」の表示文言）</li><li>Linux 4 章（スピーカー: 既定の出力先のモニター、録画中に差し替える: O-4 決定）、Linux 5 章（マイク）</li><li>機能 F-010（マイクを選択）、F-022（映像に音声を含める）</li></ul>
+<h3>実行結果</h3>
+<p class="note">マイクの切断とスピーカーの切り替えは、機器の抜き差しが要るため単体では実行していない。</p>
+</section><section id="seg-13">
+<h2><span class="no">13</span> 空き容量の監視</h2>
+<div class="codelabel"><code>src/app/recorder.cpp:217-230</code></div>
+<pre class="code"><code>        // 10 秒ごとに空き容量を確かめる（design.md 9 章）
+        if (Clock::now() - lastDiskCheck &gt;= std::chrono::seconds(config::kDiskCheckIntervalS)) {
+            lastDiskCheck = Clock::now();
+            std::uint64_t freeB = 0;
+            if (platform::freeBytes(baseDir, freeB) == platform::Result::Ok &amp;&amp;
+                shouldStopForSpace(freeB, sink-&gt;bytesWritten())) {
+                stopCause = 1;
+                stopRequested = true;
+            }
+        }
+        if (tick &gt;= static_cast&lt;std::int64_t&gt;(config::kMaxRecordingSeconds) * config::kTickRate) {
+            if (stopCause.load() == 0) stopCause = 5;   // ほかの理由が先に立っていれば、それを残す
+            stopRequested = true;   // 上限（2 時間）
+        }</code></pre>
+<div class="codelabel"><code>src/storage/disk_policy.cpp:16-26</code></div>
+<pre class="code"><code>bool canStartRecording(std::uint64_t freeBytes) {
+    return freeBytes &gt;= config::kDiskStartMinBytes;
+}
+
+bool shouldStopForSpace(std::uint64_t freeBytes, std::uint64_t intermediateBytes) {
+    return freeBytes &lt; saturatingAdd(intermediateBytes, config::kDiskStopMarginBytes);
+}
+
+bool canMux(std::uint64_t freeBytes, std::uint64_t intermediateBytes) {
+    return freeBytes &gt;= saturatingAdd(intermediateBytes, config::kDiskMuxMarginBytes);
+}</code></pre>
+<h3>日本語解説</h3><ul><li>空き容量は 10 秒ごとに見る。「空き &lt; 中間データ + 0.5 GiB」なら録画を止める（<code>stopCause = 1</code>）。</li><li>上限 2 時間は、フレームの tick で判定する。ほかの理由で止めていれば、その理由を残す（<code>if (stopCause == 0)</code>）。</li><li>停止の処理は、上限で止まったことを <code>stoppedAtLimit()</code>（<code>stopCause == 5</code>）で判定し、文言を変える。</li></ul>
+<h3>English commentary</h3><p>Free space is checked every ten seconds against the size of the intermediate data plus a 0.5 GiB margin. The two-hour limit is measured in ticks and only sets the cause if no other cause is already set. The UI later distinguishes the limit stop by the same cause code.</p>
+<h3>該当仕様</h3><ul><li>設計 9 章（空き容量の 3 つの判定。録画中は 10 秒ごと、停止時は中間データ + 0.2 GiB）</li><li>設計 14 章（<code>DISK_CHECK_INTERVAL_S</code>、<code>MAX_RECORDING_SECONDS</code>、<code>DISK_STOP_MARGIN_BYTES</code>）、設計 2.5 章（2 時間の上限の文言）</li><li>機能 F-035（空き容量）、F-029（録画時間の上限 2 時間）、F-039（空き不足の停止）</li></ul>
+<h3>実行結果</h3>
+<details class="io" open><summary>関数単体の入出力（実行結果）</summary><pre>canStartRecording(free = 5.9 GiB) = false
+canStartRecording(free = 6.0 GiB) = true
+shouldStopForSpace(free = 1.0 GiB, intermediate = 0.8 GiB) = true  (needs &gt;= 1.3 GiB)
+canMux(free = 0.7 GiB, intermediate = 0.5 GiB) = true  (needs &gt;= 0.7 GiB)
+canMux(free = 0.6 GiB, intermediate = 0.5 GiB) = false</pre></details>
+</section><section id="seg-14">
+<h2><span class="no">14</span> 停止（Recorder::stop）</h2>
+<div class="codelabel"><code>src/app/recorder.cpp:515-563</code>（抜粋）</div>
+<pre class="code"><code>bool Recorder::stop(RecorderError&amp; err, std::string&amp; detail, std::filesystem::path&amp; savedPath) {
+    Impl&amp; m = *impl_;
+    ...
+    m.stopRequested = true;
+    if (m.videoThread.joinable()) m.videoThread.join();
+    if (m.audioThread.joinable()) m.audioThread.join();
+    m.running = false;
+    m.saveState("stopping", std::nullopt);
+
+    // 録音を止め、符号化器を流し切る
+    if (m.mic) m.mic-&gt;stop();
+    if (m.speaker) m.speaker-&gt;stop();
+    std::vector&lt;video::EncodedPacket&gt; packets;
+    m.h264-&gt;flush(packets);
+    ...
+    const std::uint64_t intermediate = m.sink-&gt;bytesWritten();
+    m.sink-&gt;close();
+    if (m.excludedWindow) m.capture-&gt;setWindowExcluded(false);   // 窓を元に戻す
+    m.capture.reset();
+
+    const int cause = m.stopCause.load();
+    if (cause == 2 || cause == 3 || cause == 4) {
+        m.saveState("failed", std::nullopt);
+        ...
+        return false;
+    }</code></pre>
+<div class="codelabel"><code>src/app/recorder.cpp:565-574</code>（空き容量の確認）</div>
+<pre class="code"><code>    std::uint64_t freeB = 0;
+    const bool enoughSpace = platform::freeBytes(m.downloads, freeB) == platform::Result::Ok &amp;&amp;
+                             canMux(freeB, intermediate);
+    if (cause == 1 || !enoughSpace) {
+        m.saveState("stopped-space", std::nullopt);
+        err = RecorderError::DiskStopped;
+        ...
+        return false;
+    }</code></pre>
+<h3>日本語解説</h3><ul><li>映像・音声のスレッドを止める（映像を先に、音声を後に join）。</li><li>符号化器を flush し、残りのパケットを書く。中間ファイルを閉じる。</li><li>窓を元に戻す。</li><li>原因（stopCause）が取得失敗・書き込み失敗・音声の溢れなら、mp4 は作らず <code>failed</code> にする。</li><li>空き容量が mp4 のために足りなければ、<code>stopped-space</code> にする。</li></ul>
+<h3>English commentary</h3><p>Stopping first joins the worker threads, flushes both encoders into the segment sink, closes the sink and restores the window. A recorded fault (capture, write, audio overflow) ends the stop as <code>failed</code> with no MP4, and the intermediate files are kept until the next startup cleans them. A disk stop is decided by the cause code or by the Downloads free space check against the intermediate size plus 0.2 GiB.</p>
+<h3>該当仕様</h3><ul><li>設計 4.2 章（停止のシーケンス 1〜4）、設計 5 章（停止の通知、映像スレッドの後に音声スレッド）</li><li>設計 13 章（<code>ERR_CAPTURE_FAILED</code> / <code>ERR_WRITE_FAILED</code> / <code>ERR_AUDIO_OVERFLOW</code> / <code>ERR_DISK_STOPPED</code>）</li><li>設計 9 章（停止時の空き容量判定）、Linux 3 章（窓の除外の解除）</li><li>機能 F-019（停止処理の失敗）、F-031（停止時に mp4 を作る）</li></ul>
+<h3>実行結果</h3>
+<figure><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAr4AAADwCAIAAABpKPAXAAAadUlEQVR4nO3de7BVZf3HcQ5yk4sCIhdBkEsgIAdQ8Y4XNBRGknJSME00tLJoaKqJyizsYlqjlsZgXpoxalJiEBFLQTJGERAFURIQRFBEUEExriL8/vjYZ36zVmef/d177X3O4bxff32GvfZaa6+z9vbx+6zneSp27drVAAAAID8Na/oEAABAXULTAQAABNB0AAAAATQdAABAAE0HAAAQQNMBAAAE0HQAAAABNB0AAEAATQcAABBA0wEAAATQdAAAAAE0HQAAQABNBwAAEEDTAQAABNB0AAAAATQdAABAAE0HAAAQQNMBAAAE0HQAAAABNB0AAEAATQcAABBA0wEAAATQdAAAAAE0HQAAQABNBwAAEEDTAQAABNB0AAAAATQdAABAAE0HAAAQQNMBAAAE0HQAAAABNB0AAEBAo9LtesmSJQobN25UGDx4sELPnj1LvZ/6fHTULXv37lVYtWqVQt++fRWaNGmS2HjdunUK27ZtU+jWrZtC+/bt8z9oVvtJe/vttxU2bNigcPrppyu8/PLLCvv370+8q2XLlgrHHnusQrNmzYo5DQClQ9UBAAAE0HQAAAABFbt27cp2jz/96U8VXK489dRTFR577DGF8ePHK4wePTrb/dTno6NuOXjwoMK0adMUWrdurTBq1KjExjNmzFB4//33FdxjtXz5coVzzjlH4eSTT67qoFntJwf3SixdulThmmuuUZg8ebJC//79FVq0aKGwefNmhbfeekvh2muvVejSpUsBp2HeIVBvFfklSqPqAAAAAmg6AACAgMxGWLhKuWjRIgWX1hs1+vQoI0eOVPjSl76kMHz4cIXmzZsXs5/OnTvX26On94M64bnnnlPYvXu3whVXXJHY5s0331TwgIjvfOc7CocddpjCoEGDFKZMmaIwYMAAhaZNm2a7n6ycccYZCsccc0zipYcfflhh8eLFCoXVWumnAMxfh6x6Lqg6AACAAJoOAAAgILMOi4ULFyqcd955n+66UXLnXbt2VejYsaPCM888o/D4448r+Hnv0H5mz55d546+cuVKhSFDhigUdg3T+0Ft5hmTfPtdffXVVW28Zs0ahX79+im4f8GOOuoohSOPPFJh06ZNCj169Mh2P+bRE3PnzlVo1aqVgid3KoxPzKcBoLah6gAAAAJoOgAAgIDMOixchj3uuOOq3bhDhw4KW7ZsUfB89e+8845Cr1698t+Pl3jwbDa1/+i+YlbYNUzvB7WQJ4CaOXOmgivzc+bMUfANOWzYMIUPPvhAoV27dtUewhX+7du3J17Kaj/vvvuugjvpvvGNbyh45Yunn35aYf369VUdYt68eQoeFuQpqtq0aaPgbjsAtQ1VBwAAEEDTAQAABGTWYeGav1cQzsHbuMh51VVXKdxyyy0F7KcuHj29pnBW+0GZuTL/0EMPJV4aOHCgwgknnKCwY8cOhW9/+9sK/gu6W+HOO+9UqKysVEivUp3mbdJLdftfityPZ5TKsUK3R2rk6LDw5/Lb3WHhcUYOQ4cOrfacAZQTVQcAABBA0wEAAARk1mHhqYpeeeWVqrbxQ+ZeS9plzyL3c9FFFyX+pf4cPb0flFn37t0VJk2aVNU2nrnLf+V0T5MX3Xbw4hHvvfdeVXv2LeFt3GVgbdu2VcixskM++/n4448VjjjiiKr2kw/3U3gNCwcvwz19+nQFOiyA2oaqAwAACKDpAAAAAjLrsPBi0FOnTlXww9heGMLTyLge65c8jcyIESMK2M+4ceMULrnkkrpydBeuvZZBYdewT58+DVDrea1bL6S+c+dOBZfo3Zuwa9cuBS9Offfddyts3bpVwTX/ZcuWKXh6JXc0rF69WsELas+fPz///XTq1CnxKdyt4HXh3YXRuHFjBc+QFuLuktdee00hn9mrANQIqg4AACCApgMAAAiocGk0K88++6zCL37xCwWvHO1leT3zko8+ZswYhSeeeEJh7dq1+e/Hxf86dHSvaDxhwgSFBQsWKLh0HDo66gT/cb2Og2deOnDggMLo0aMVPHbDq2bPmjVLwUtgeKTG5ZdfrrBt2zaFBx98UOHGG29U8MCcfPaTHmFhM2bMUHD/ggdx9O7dW+GNN95QcI/e5MmTFRo2bJg4unXu3FnB3X/umytMjkElQD3hDtOsUHUAAAABNB0AAEBA9h0WaXv27FHIsdpCVttwdNQ5Xo7EE0DlIz20oXTb5OAFL9ynBuCQR9UBAAAE0HQAAAAB5eiwAAAAhwyqDgAAIICmAwAACKDpAAAAAmg6AACAAJoOAAAggKYDAAAIoOkAAAACaDoAAIAAmg4AACCApgMAAAig6QAAAAJoOgAAgACaDgAAIICmAwAACKDpAAAAAmg6AACAAJoOAAAggKYDAAAIoOkAAAACaDoAAIAAmg4AACCApgMAAAig6QAAAAJoOgAAgACaDgAAIICmAwAACKDpAAAAAmg6AACAAJoOAAAgoFFNnwAAAIeCGTNmFPCuSy+9NPMzKTWqDgAAIICmAwAACKDDAqgtVpx4YrXbVL74YhnOBAByoOoAAAACaDoAAICA7DssnnjiCYV9+/YpVFRUKLRt21ahsrJSoWXLlsUc68MPP1SYM2eOwvDhwxWmTZumMHHixGIOkeNYY8aMUWjYsFQtsOeff16hWbNmCgMGDCjRsdJWrVqlsGzZMoWRI0cqlPMiHKry6Z7I5131uQsj/UB7jofVczz9XhcfcS9SYWMB8sHFbNCgwYoVK6p9l/87WBfxcw8AAAJoOgAAgIDsOywmT56sMGzYMIU2bdoorFmzRmHlypUKU6dOVTjhhBMKONaGDRsUHnjgAYXBgwcrPProowrusPjjH/+ocMYZZyj06dOnmGONGjVKoVWrVuFTz2nPnj0K3/3udxVatGih4J4CdwOVzsaNGxUWLFig0L9/f4UyXIRDVWH9FPnssD73XAA1KJ/uiXzeVYf6eqg6AACAAJoOAAAgoIRTQl155ZUKxx9/fOKlH/7whwrTp09XKKzDwk+ozps3T8E19rQX/1vOPbGginH6WKXz5JNPJg66ZcsWhcWLFyucdtpppT6NtHJeBACozdIDK4ocNOEd1v6eC6oOAAAggKYDAAAIqJk1LBo3bqzQsWNHBT9revfddyv84Q9/SLxr7ty5Cn7g/5vf/KbC9ddfr3DXXXcl3jVlyhQFT6+0efNmhQ4dOij8/ve/r/ac3WXgY91+++0Kv/3tbxU859WiRYsUDj/88MTG3bt3r/ZYf/vb3xTGjRuXOLpfcodFYZfuZz/7mcLMmTMVfBHatWuX+DiWvgizZs1S8FRg9957r8LOnTsVunXrpvCTn/xEoVOnTv/jYx/SMh9YkeMQDLUAyqnIfgp3T5Runq7MUXUAAAABNB0AAEBACTssXABv3bq1goc/dO7cWWH8+PEKL7/8ssL27dur2uHevXsVduzYoXDgwAGFbdu2VfWuG264QeGpp55S+PGPf6wwcODAvD5JFcfyvyxZskThwQcfVHBl/rbbblO4//77FX7+859XdYh169Yp+EKdffbZCrt27VJw54hPY//+/QqhS7d+/XqFX/3qVwp/+ctfFHr27Klw3333KbzwwguJj+yjv/766wq33nqrwkMPPaTg/o577rlHwSNrPD0XANQtZehWqP1DLag6AACAAJoOAAAgoIQdFiNGjFDo0aOHguvwro07lHMt6TQX5CdNmpR4yZ9i7NixVb3dPTK9e/dOvHTKKacoeBHwHDxB1rnnnquQ7og56aSTFB555BGFQYMGVbvnNE8t5be7n8K6du2q4OuT5rEkZ555psLRRx+d2Oayyy5T8JIl7n9p3rx5+NQBADWKqgMAAAig6QAAAAJK2GHhfgqvYeHgZbhvvPFGhVtuuaV0Z1It9wJ46qQ0TyQV0rDhp42zgwcPVrWNl9iePXu2glf0uOmmmxIbe6yE54YKjRNJ76d9+/YFvN0++eQThY8++qiqbTwDmHmkBgDULTlGPRQ5+KLWjqdIo+oAAAACaDoAAICAsq5h4TL1woULFfwMv9dN2LBhg0L6IfzVq1cXc/SmTZsq7N69W8GdCBUVFcXsuUheYttjHDyHUprP2UM/Nm3apBC6dH379lXwDE7uN2nWrJnCSy+9VO3JDxkyJHHOW7duVXBXyJw5cxT69eun0LJly8R+/EfxaI6zzjor/5eWLl2qMHTo0GrPuUZ4XYnSLWbB0hUAyoOqAwAACKDpAAAAAkrYYXHdddcppB+w79+/v8LNN9+s4FWYXYe/8MILFVzGHzx4sEJh/QsXX3yxgheY8GLQLrbXSM+Fx0p88YtfrHZjn6E39jraoUvnuapOPvlkhVGjRil06dJFwf0CXvAizaNmJkyYkDixVq1aKbjfJMc4muXLlytMnDgx8bncb5J+yQuOp19q0aJFVccCgFKoQ0MkikTVAQAABNB0AAAAARV+Gr+28cPzfuA/q94EDyXwmIuaHWGRucIu3b59+xSaNGmSyWmkh2wU+a7CXqq1shpqUZ8HVqRn4Clsup76U2e20q0cXQ8vZj1E1QEAAATQdAAAAAG1t8MCqG/y6cKoz90TAGoJqg4AACCApgMAAAigwwIAgJIIDQKqQ6g6AACAAJoOAAAgoKyLbgMAcKhKd094nZ0c6mIXBlUHAAAQQNMBAAAE0GEBAEBJVFZW1vQplARVBwAAEEDTAQAABDAlFAAACKDqAAAAAmg6AACAAEZYAAAyM2zYsJo+hRozf/78mj6FMqHqAAAAAmg6AACAAEZYAACKVZ/7KdIO+Z4Lqg4AACCApgMAAAig6QAAAAJoOgAAgACaDgAAIICmAwAACKDpAAAAAmg6AACAANawAACUVcOGn/5f62mnnabQrl07hddee03h1VdfLf+JIU9UHQAAQABNBwAAEFCODou9e/cqrF+/XqF79+4KTZs2TWy8b98+hY0bNyp06NBBoVWrViU9z5IKXQSUmf8669atU/DaLl26dFHo2LFj+U8sK5988onCpk2bFN5//32FwYMHF7DDgwcPKuzcuVNhzZo1Cr5i/pezzjqrgEPUaenr4zp8YRe8DHKcc//+/RVWr16tsH//foWKigoF32PujPBL5pduu+22xEu+W0aPHq0wc+ZMhdmzZyuMHTtW4fnnn1dYu3Ztnp+ueL4+/uyNGzcu29HTMv9Sh1B1AAAAATQdAABAQAk7LPbs2aPwr3/9S2H58uUKX/nKVxRcq3eJ7B//+IfCqlWrFFykqosdFqGLgDLbsWOHwvTp0xUaNfr0G3HUUUcpvPjiiwp+FLyysrJ8p5gR1za3bt2qsGHDBoXCapvuWPRj8AcOHFD48MMPEy/Vww6L9PWp/XKcs3+fH3vsMYVevXopNGvWTMFlfBf23T3RpEkThR49eih069ZN4fLLL1fw/XPfffcpHHbYYYnTGDBggMKKFSsinywb/lz+NtWSDousvtQhVB0AAEAATQcAABCQfYeFy1ZvvPGGgscUdO7cObHxRx99pPDoo48q+KHc9MZ1SOgioMxc6HvnnXcU/Pe69tprFXwfukrpgioa/L8xKX4I/5JLLlF4++23a+acapP09fnCF75Qc6eTlxznvHv3bgX3rp599tkKHgF3xx13KPgr4x6Qjz/+WMEdH61bt1ZwH8RLL72k4C+awzXXXKPgOrwP+u677ypMmjRJ4dxzz1X48pe/rNC8eXMFj9r7zW9+o3D44YcruPt48+bNCkOGDFFwJ+bNN9+s8MorrzSo96g6AACAAJoOAAAgILMOCxep3nvvPYVnn31WYeTIkQrPPPNM4l2uF51//vkKLi498sgj1R7Ulec333wzcQg/neuK1sCBAxVcPfNjuj4NF129zXPPPZfYxn0QPtXPfe5zCu3bt1cIXQSUmTsj/IC0h1p4chXPa+SN/bj4tm3bFObOnavgIqedd955Cr5b+vTpo3D88ccr+B7zYCLfxv46eDyO70PfdT7DCy+8UMHdLkuWLEm8q2XLlom3+1988osWLVLwvZoe++NvnO/wI488UsFP2puv6owZMxRcMT7iiCMUPv/5zyfOx4XrhQsXJg7qjzx8+HCFDz74QKHIL75Po02bNgqhK++D5rg+fmnWrFkK+dwSvmKelCmrT+opzvL5m7rDIh/p75e7QtyZdc899yjceuutiU/q6/P4448nNh46dKjC7bffruC+A3+cb33rWwrXX3+9gidKuuqqqxR+9KMfKfz6179WOOWUUxLvuvPOOxUuu+wyhYkTJyqMHz8+8ZH91XPwGfpuueiiixLb5PgBGTFihMJxxx2nEPpS+zfKTwJ4jrsbbrihQRaoOgAAgACaDgAAICCzDov//Oc/Ck8//bTCmWeeqeAa4P84/H8fXnW5yUXOEBfoXHPzo/Kulf3pT39SGDRokIJLN64BukbqaX9cwb7yyisVXKV0Bempp55SGDVqlELoIqDM3PXQqVMnBd8S999/f+IlVzJ9S7gM65eOPfZYBc/DP3/+fAXPhvTCCy8ouDrt6cJcdD3xxBMVXLxdunSpwle/+tXEp3BfmLfxNFae4d/fAlcyfau71O+rkc/8Nv42eS0DF8nTXLj20/gtWrRQ8FfGvSSu3vtr5YfefYYLFixQ8MRxJ510kkKRX3wHf5x8rrynC/PT+Dmujy+vZ0MK3RJZ/cT55C+99NJqz7lIvgHS61xMmzZNwXNM+afS3QFHH320gieJcre4eYennnqqwuLFixV8oXzp3BXiS+e5qvx18FfP5+x7dcKECYmXPAbEfRDu4/va176m4Jv273//u4I7BHP8gLgvw90c+Xypt2/fruA/pYeieD9ZoeoAAAACaDoAAICAzDosXE7x07m9e/dW8LxPLjelQ3p51sK4IupHuH1094kcc8wxCu4u8UOw6WqV9+PKj4tUno/dtc1achGQJz9AfsEFFyicfvrpCq4Ye/ERd8m5D8I3mx/hdu3XlWffWu4L84Tz3saddK5bemPXWl3t9N3i8/Et6qN37dpVoV27dgqenMdT8XilCd/YF198cYMq+KB+Ttsf2R/QpWPzojOuPPs0PDGahxL42fuePXsquB7rb5xHGfz1r39VcGW+yC++Z2zzKgD5XHlfjXyuj7nDIp9bwj8yHqqT1U9c6JyLlP6t8/AQf2T3C/gmcZeKe6zSfG+4P8jXJz2ZW3pWt/QyGeaD+jqn3+5/8X78G+7flvRN65d8J6R/QDyk5a233lLI50vtbhf3j7svw10zHr1VJKoOAAAggKYDAAAIyKzDYt26dQouQK1du1bBlUzXSF1h88w5fr66dHJUvSz9BG+ObVxT8r94bhZXIGvbRcD/5DKji+R+st2lSP8pXTp2idUF3vQcSv4X/3Hdq+WXPHbDt6hf6tu3r4Jn5k+fs0vr3rM/RVZcGn399dcVPCigMOm+OX9B/AOS3jhdXs5nYZF8vvgWuvI+n9D18exMoVsiH6GfuMz/pmnpv47HFLjqPm/ePAVfVQ9XcWeWX/I5p0cDeSaxq6++WqFt27YKnnDJM4l5AIJ/w/1HcX+H+4w8pG7ZsmUKOTqdLX2TeBv/gHjwRfoHJN3bks+X2gd1R/m4ceMUPMVZVqg6AACAAJoOAAAgILMOi+uuu66ql1yZnz17toILRy5b5cM1HJc0PV9T5nwsP/Lq4AqSK9ieZtyPBKdldRFQPFf4/Vy9C6F+HNr/4nvMEy69+uqrCp45x70b3tiDbvxgswvgnrfHBdWxY8cquAzrR+XdJ3LOOecouKTpb4E/jnfoWXHSU+unV8T2fvwsd69evRLbpJdjznGrh6Sn5/KyCx7I4GEC6Ylu8pnGKnQaoSvvm8S/Cflcn9AtUTql+5u678l3pj+yb78rrrhC4etf/3ri7StXrlS46667FFyHf/LJJxV+8IMfKHjZl+9973sK9957r8IDDzyg4CEkDpMnT04c1DfATTfdpOBOBC8U7pfS7/InTf+HwzetVzjyfzhy/IC4D8tjJfyTkuNL7aOnfxO8/EdWqDoAAIAAmg4AACAgsw6Lwrj054VEXa707BaeitwlTT8J/M9//lPBS5RmxSUyP2f75z//OXFirgV5HVvUCX7m2Y9Ve80Rr1HrIvlnPvMZBc+x7wKvF6pwBdL1c5cZ0xPLeN6n9FK55ulf+vXrpzBlyhQFzyfj+vlnP/tZBU+m9O9//1vhjjvuUHCnmI/u29jPe7srzdPv+ww9dMiTz6SX2C6Mv2ieHmfAgAEKv/vd7xLH8lX17FX+FFkJXXnPruMSfT7XJ3RLpCfaykphf1N3vE6dOlXB3yaPVvAHdD+F/2XLli0KXsA6vc6F6/B+u1/y6u0O6bd7oYqHH35YwdfZZXxfVd917pX4/ve/nzhnf65075g/u3us/F803za+ab10hUd85PgB8X9cunfvruCOjxxfaveSuNPH/2H1yBGPuSgSVQcAABBA0wEAAARU+KHTOsTPkbru5PJykbxDT5PiUraXgk3PW45DRro+nOOv7Mqqb8isHvhPS8/kk55+Ks0fJ8enyPFtcoHXgy9cfXWVu3RK9zUv7DTSV75mr09hSnfOw4YNK+btNcJLhPzyl79UGDNmTCZ79mCQHDdtYT8g+XypLT3mwt1ARaLqAAAAAmg6AACAgDrZYQEAqFXqYodF6Xj0xKGKqgMAAAig6QAAAAJoOgAAgACaDgAAIICmAwAACGCEBQAgM/V5qMUhP7DCqDoAAIAAmg4AACCADgsAABBA1QEAAATQdAAAAAE0HQAAQABNBwAAEEDTAQAABNB0AAAAATQdAABAAE0HAAAQQNMBAAAE0HQAAAABNB0AAEAATQcAABBA0wEAAATQdAAAAAE0HQAAQABNBwAAEEDTAQAABNB0AAAAATQdAABAAE0HAAAQQNMBAAAE0HQAAAABNB0AAEAATQcAABBA0wEAAATQdAAAAAE0HQAAQABNBwAAEEDTAQAABNB0AAAAATQdAABAAE0HAAAQQNMBAAAE0HQAAAABNB0AAEAATQcAABBA0wEAAATQdAAAAAE0HQAAQABNBwAAEEDTAQAABPwf8psa1g3RfW0AAAAASUVORK5CYII=" alt="停止後。下段に「Saved: /home/vm/Downloads/screen_….mp4」が流れる（ティッカー）。" width="234" style="image-rendering:pixelated"><figcaption>停止後。下段に「Saved: /home/vm/Downloads/screen_….mp4」が流れる（ティッカー）。</figcaption></figure>
+</section><section id="seg-15">
+<h2><span class="no">15</span> mp4 の作成（muxToMp4 とスキップスライス）</h2>
+<div class="codelabel"><code>src/record/mux.cpp:201-227</code>（抜粋: 映像の時刻と書き出し）</div>
+<pre class="code"><code>    for (const auto&amp; f : files) {
+        ...
+        while (reader-&gt;next(rec)) {
+            if (rec.type == RecordType::Repeat) {
+                // 同一フレーム: 直前の参照を写す P スライスを組む（設計 8.4 章）
+                ...
+                rec.type = RecordType::Video;
+                rec.flags = 0;
+                rec.data = video::makeSkipPicture(
+                    params, video::frameNumFor(picIndex, lastIdr, params.log2MaxFrameNum));
+                ++picIndex;
+            } else if (rec.type == RecordType::Video) {
+                ...
+                    video::renumberFrames(rec.data, params,
+                                          video::frameNumFor(picIndex, lastIdr, params.log2MaxFrameNum));
+                    ++picIndex;
+            }
+            ...
+            if (rec.type == RecordType::Video) {
+                if (pending) {
+                    const std::int64_t step = rec.timestamp - pending-&gt;pts;
+                    ...
+                    if (!emit(pending-&gt;data, pending-&gt;pts, pending-&gt;key, step, true)) return result;</code></pre>
+<div class="codelabel"><code>src/video/skip_slice.cpp:191-216</code>（P_Skip のスライス、抜粋）</div>
+<pre class="code"><code>std::vector&lt;std::uint8_t&gt; makeSkipPicture(const ParamSets&amp; ps, std::uint32_t frameNum) {
+    BitWriter w;
+    w.putUe(0);                              // first_mb_in_slice
+    w.putUe(5);                              // slice_type（5 = P。すべてのスライスが P）
+    w.putUe(0);                              // pic_parameter_set_id
+    w.putBits(frameNum, ps.log2MaxFrameNum); // frame_num
+    ...
+    w.putUe(ps.picSizeInMbs);                // mb_skip_run（全マクロブロックが P_Skip）
+    w.trailingBits();
+    ...</code></pre>
+<h3>日本語解説</h3><ul><li>多重化は、セグメントを番号順に先頭から読む。<code>REPEAT</code> の位置には、全マクロブロックが P_Skip の P スライスを組む。これは直前の参照フレームのコピーになる。</li><li>各ピクチャに <code>frame_num</code> を付け直す（IDR は 0）。ピクチャは符号化したものと印の両方を数える。</li><li>フレームの長さは「次のフレームの時刻 − 今の時刻」で決める。最後のフレームは直前の長さを使う。こうすると、fps が変わっても時刻が合う。</li><li>音声はそのまま書く。どちらも <code>av_interleaved_write_frame</code> で、時間基準を mp4 の値へ変換して書く。</li><li>進み具合は書いた映像フレーム数で報告する（500 ms ごと）。</li></ul>
+<h3>English commentary</h3><p>The muxer walks the segment files in order, rewrites each <code>REPEAT</code> marker as a skip picture that copies the previous reference frame, renumbers <code>frame_num</code> across all pictures, and writes each video frame with a duration equal to the gap to the next frame. Audio packets are copied unchanged. Nothing is re-encoded; the only work is packaging.</p>
+<h3>該当仕様</h3><ul><li>設計 11 章（mp4 作成: 再符号化なし、映像と音声の時間基準、フレームの長さ、進み具合）</li><li>設計 8.4 章（P_Skip の組み立て要件: <code>slice_type = P</code>、<code>mb_skip_run = PicSizeInMbs</code>、<code>frame_num</code> の付け直し、CAVLC）</li><li>設計 5.1 章（フレームの長さは記録したフレームの合計）、設計 10.2 章（REPEAT の定義）</li><li>設計 14 章（<code>TICK_RATE</code>、<code>VIDEO_WIDTH</code> など）</li></ul>
+<h3>実行結果</h3>
+<details class="io" open><summary>関数単体の入出力（実行結果）</summary><pre>makeSkipPicture(frame_num = 1) (11 bytes): 00 00 00 01 41 9a 26 3c 00 3f c3
+frameNumFor(picIndex=5, lastIdr=0, 4)   = 5
+frameNumFor(picIndex=17, lastIdr=16, 4) = 1  (wraps at 16)
+frameNumFor(picIndex=16, lastIdr=16, 4) = 0  (IDR is 0)</pre></details>
+<details class="io" open><summary>関数単体の入出力（実行結果）</summary><pre>muxToMp4 -&gt; ok = true, error = "", videoFrames = 4
+videoWritten (encoded packets) = 2
+output file size = 10197 bytes</pre></details>
+<details class="io" open><summary>demo.mp4 の確認（ffprobe）</summary><pre>streams of the demo MP4 (ffprobe -show_entries, output of this session):
+codec_name=h264  profile=High  width=1920  height=1080  pix_fmt=yuv420p
+r_frame_rate=10/1  avg_frame_rate=10/1  nb_frames=4  color_range=tv  color_space=smpte170m
+codec_name=opus  sample_rate=48000  channels=1  nb_frames=3</pre></details>
+</section><section id="seg-16">
+<h2><span class="no">16</span> 停止後の mp4 の確定と状態ファイル</h2>
+<div class="codelabel"><code>src/app/recorder.cpp:576-603</code>（抜粋）</div>
+<pre class="code"><code>    const std::filesystem::path finalPath = m.downloads / screenFileName(tm);
+    const std::filesystem::path partial = finalPath.string() + ".partial";
+    m.saveState("stopping", partial.string());
+    m.muxProgress = 0.0;
+    const auto mux = record::muxToMp4(m.recDir, partial,
+                                      [&amp;m](double p) { m.muxProgress = p; }, m.frames.load());
+    if (!mux.ok) {
+        std::error_code ec;
+        std::filesystem::remove(partial, ec);
+        m.saveState("failed", std::nullopt);
+        ...
+    }
+    std::error_code ec;
+    platform::renameReplace(partial, finalPath, ec);
+    ...
+    m.saveState("saved", std::nullopt);
+    std::filesystem::remove_all(m.recDir, ec);</code></pre>
+<div class="codelabel"><code>src/storage/state_file.cpp:107-125</code>（書き換えの手順）</div>
+<pre class="code"><code>bool writeStateFile(const std::filesystem::path&amp; dir, const StateInfo&amp; info, std::error_code&amp; ec) {
+    const auto target = dir / "state.json";
+    const auto tmp = dir / "state.json.tmp";
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        ...
+        out &lt;&lt; toJson(info);
+        ...
+    }
+    std::filesystem::rename(tmp, target, ec);
+    return !ec;
+}</code></pre>
+<h3>日本語解説</h3><ul><li>保存先に <code>.partial</code> で書き、成功したら rename で <code>.mp4</code> にする。途中で失敗したら <code>.partial</code> を消し、中間ファイルは残す。</li><li><code>state.json</code> は、<code>.tmp</code> に書いてから rename する。途中で電源が落ちても、古い内容か新しい内容のどちらかが残る。</li><li>最後に、保存完了の状態を書いてから録画フォルダを消す。</li></ul>
+<h3>English commentary</h3><p>The MP4 is written to a <code>.partial</code> name and renamed only after success. <code>state.json</code> uses the same write-then-rename pattern so an interrupted write never leaves a half-written file. The recording folder is removed after <code>saved</code> is recorded, so a crash after that point still leaves a consistent state.</p>
+<h3>該当仕様</h3><ul><li>設計 4.2 章（停止のシーケンス 5〜10: <code>partialPath</code>、<code>.partial</code>、rename、<code>saved</code>、一時フォルダの削除）</li><li>設計 10.3 章（state.json の値と書き換え手順）、設計 11 章（<code>.partial</code> の扱い）</li><li>機能 F-031（mp4 の作成）、F-032（ファイル名）</li></ul>
+<h3>実行結果</h3>
+<details class="io" open><summary>実際の録画の確認（ffprobe）</summary><pre>ffprobe of the MP4 that the app saved in a real recording (about 22 s, stopped from the window):
+h264  High  1920x1080  yuv420p  r_frame_rate=10/1  avg_frame_rate=10/1  nb_frames=221
+opus  sample_rate=48000  channels=1  nb_frames=1108
+format: duration=22.134000  size=3404275 bytes</pre></details>
+</section><section id="seg-17">
+<h2><span class="no">17</span> 状態ファイルの中身（JSON を自前で書く）</h2>
+<div class="codelabel"><code>src/storage/state_file.cpp:60-84</code>（抜粋）</div>
+<pre class="code"><code>std::string toJson(const StateInfo&amp; info) {
+    std::ostringstream os;
+    os &lt;&lt; "{\n";
+    os &lt;&lt; "  \"version\": " &lt;&lt; info.version &lt;&lt; ",\n";
+    os &lt;&lt; "  \"state\": \"" &lt;&lt; escape(info.state) &lt;&lt; "\",\n";
+    os &lt;&lt; "  \"startedAt\": \"" &lt;&lt; escape(info.startedAt) &lt;&lt; "\",\n";
+    os &lt;&lt; "  \"encoder\": \"" &lt;&lt; escape(info.encoder) &lt;&lt; "\",\n";
+    os &lt;&lt; "  \"partialPath\": ";
+    ...
+    os &lt;&lt; "  \"fpsChanges\": [";
+    ...</code></pre>
+<h3>日本語解説</h3><ul><li>JSON ライブラリは使わない。キーは決まった 8 つだけなので、自前で書き、同じ方法で読む（設計 10.3）。</li><li>読み出しは、キー名を探して値を読む簡単なもの。書式が崩れていれば <code>std::nullopt</code> を返し、掃除の対象外（読めない → 削除せず、ログに残す）になる。</li></ul>
+<h3>English commentary</h3><p>The state file is written and parsed by hand, since the schema is fixed and small. A file that cannot be parsed is reported as unreadable rather than deleted during cleanup.</p>
+<h3>該当仕様</h3><ul><li>設計 10.3 章（JSON パーサーは使わない、キーは 8 つに固定）、設計 12 章（読めない状態は削除せず、ログに残す）</li></ul>
+<h3>実行結果</h3>
+<details class="io" open><summary>関数単体の入出力（実行結果）</summary><pre>toJson(input) =
+{
+  "version": 1,
+  "state": "recording",
+  "startedAt": "2026-12-09T14:30:25",
+  "encoder": "libx264",
+  "partialPath": null,
+  "framesRecorded": 1200,
+  "fps": 8,
+  "fpsChanges": [[1200, 8]]
+}
+fromJson(that text) -&gt; state = "recording", startedAt = "2026-12-09T14:30:25", encoder = "libx264", framesRecorded = 1200
+(fromJson reads only version, state, startedAt, encoder, framesRecorded, partialPath)</pre></details>
+</section><section id="seg-18">
+<h2><span class="no">18</span> 起動時の掃除（cleanupRecordings）</h2>
+<div class="codelabel"><code>src/storage/cleanup.cpp:13-45</code>（抜粋）</div>
+<pre class="code"><code>    for (const auto&amp; entry : std::filesystem::directory_iterator(userDir, ec)) {
+        if (!entry.is_directory(ec)) continue;
+        const std::string name = entry.path().filename().string();
+        if (name.rfind("recording-", 0) != 0) continue;
+
+        const auto info = readStateFile(entry.path());
+        if (!info) {
+            ++result.kept;
+            result.log.push_back(std::string(text::kLogStateUnreadable) + ": " + entry.path().string());
+            continue;
+        }
+        const std::string&amp; s = info-&gt;state;
+        if (s != "saved" &amp;&amp; s != "recording" &amp;&amp; s != "stopping" &amp;&amp; s != "stopped-space" &amp;&amp; s != "failed") {
+            ...
+        }
+
+        // 途中の .partial は、state.json に書かれたものだけを消す（Downloads の他のファイルには触れない）。
+        if (info-&gt;partialPath &amp;&amp; ...) {
+            std::error_code pe;
+            std::filesystem::remove(*info-&gt;partialPath, pe);
+        }
+        std::error_code re;
+        std::filesystem::remove_all(entry.path(), re);</code></pre>
+<h3>日本語解説</h3><ul><li>名前が <code>recording-</code> で始まるフォルダだけを対象にする。</li><li><code>state.json</code> が読めなければ残す。知らない状態も残す。</li><li><code>.partial</code> は <code>partialPath</code> に書かれたものだけを消す（Downloads の他のファイルには触れない）。</li><li>すべての読める状態（<code>saved</code> / <code>recording</code> / <code>stopping</code> / <code>stopped-space</code> / <code>failed</code>）は、中間ファイルごと削除する。録画は残らない。</li></ul>
+<h3>English commentary</h3><p>Startup cleanup removes every recording folder whose state is readable and known, along with any <code>.partial</code> file named in its state file. Unreadable or unknown folders are kept and logged. Only files the app itself recorded in <code>partialPath</code> are removed from Downloads.</p>
+<h3>該当仕様</h3><ul><li>設計 12 章（起動時の掃除: 状態ごとの扱い、<code>.partial</code> は <code>partialPath</code> に書かれたものだけ）</li><li>機能 F-040（異常終了の中間ファイルを削除）、F-039（次回起動時に掃除）</li></ul>
+<h3>実行結果</h3>
+<p class="note">起動時の掃除は、対象の録画フォルダを作って実行する必要があるため、この解説では単体で実行していない。実機では、起動時に「removed 0, kept 0」が stderr に出ることを確認した。</p>
+</section><section id="seg-19">
+<h2><span class="no">19</span> 表示とエラー文言（UI の出し分け）</h2>
+<div class="codelabel"><code>src/app/errors.cpp:13-41</code>（抜粋）</div>
+<pre class="code"><code>std::string errorMessage(RecorderError error, const std::string&amp; detail) {
+    switch (error) {
+        case RecorderError::MicDenied:
+            return text::kErrMicDenied;
+        ...
+        case RecorderError::DiskStopped:
+            return text::kErrDiskStopped;
+        ...
+        case RecorderError::Other:
+            return text::kErrOtherPrefix + detail;
+    }
+    return text::kErrOtherPrefix + detail;
+}</code></pre>
+<div class="codelabel"><code>src/main.cpp:263-273</code>（停止の完了の表示、抜粋）</div>
+<pre class="code"><code>            if (stopOk) {
+                state = vr::nextState(state, vr::RecEvent::StopFinished).value_or(state);
+                message = (recorder.stoppedAtLimit() ? vr::text::kSavedAtLimit : vr::text::kSaved) + savedPath.string();
+                messageIsSaved = true;
+                ticker.offset = 0.0f;
+            } else {
+                state = vr::nextState(state, vr::RecEvent::StopFailed).value_or(state);
+                logFailure("stop", stopErr, stopDetail);
+                message = vr::errorMessage(stopErr, stopDetail);</code></pre>
+<h3>日本語解説</h3><ul><li>エラーの種別を、画面の文言へ変換する（<code>errorMessage</code>）。文言は <code>strings.hpp</code> にまとめてある。</li><li>保存できたときは「Saved: &lt;パス&gt;」、上限で止めたときは「2-hour limit reached. Saved: &lt;パス&gt;」を出す。流すのは保存完了のメッセージだけである。</li><li>停止の失敗では、stderr に詳細を出し、画面には種別の文言を出す。</li></ul>
+<h3>English commentary</h3><p>Each error kind maps to one fixed UI string, so the window can show short, consistent messages. The save-complete message is the only one that scrolls; errors are truncated with an ellipsis. Details go to stderr only.</p>
+<h3>該当仕様</h3><ul><li>設計 2.5 章（エラーと保存のメッセージの表）、設計 6.4 章（ティッカーは保存完了だけ）、設計 13 章（分類と stderr のログ）</li><li>機能 F-012（エラーを画面に表示する）、F-013（保存完了を表示する）、F-018（英語で表示する）</li><li>この解説の行番号と抜粋は、読み込んだ時点のソースから写した。</li><li>仕様の節番号は <code>docs2/design.md</code> の見出しに合わせた。</li><li>実機での動作は、この文書の対象外である。</li></ul>
+<h3>実行結果</h3>
+<details class="io" open><summary>関数単体の入出力（実行結果）</summary><pre>errorMessage(DiskStopped) = "Disk full. Recording not saved."
+errorMessage(Other, "boom") = "An error occurred: boom"
+truncateWithEllipsis("Audio overflow. Recording not saved.", 20) = "Audio overflow. Rec…"
+truncateWithEllipsis("Disk full.", 20) = "Disk full."</pre></details>
+</section>
+
+<h2>注記: コードと仕様の相違</h2>
+<table><thead><tr><th>項目</th><th>仕様</th><th>実装</th><th>扱い</th></tr></thead><tbody><tr><td>符号化器（設計 6.3 章）</td><td>HW 符号化器を候補順に試す</td><td>libx264 だけを開く（<code>h264_encoder.cpp:63-67</code>）</td><td>機能 F-036 は、HW 候補が未実装のため部分実装。<code>status.md</code> に記録済み</td></tr><tr><td>スキップフレームの実機確認（設計 8.4 章）</td><td>結合テストで確認。実機は未確認</td><td>結合テストの範囲のみ</td><td>変更なし</td></tr><tr><td>結合テストの検査（設計 15.1 章）</td><td>平均フレームレート、ピクセル形式、ビットレート、音声の数 などを検査</td><td>一部のみ検査</td><td>保留（<code>status.md</code> に記録済み）</td></tr></tbody></table>
+<h2>検証の範囲</h2>
+<ul><li>この解説の行番号と抜粋は、読み込んだ時点のソースから写した。</li><li>仕様の節番号は <code>docs2/design.md</code> の見出しに合わせた。</li><li>実機での動作は、この文書の対象外である。</li></ul>
+<p class="note">実行結果の取り方: 実行画面は <code>xwd</code> で窓を撮ってから PNG にした。録画の開始は XTest でボタンを押して行った。
+最初の開始クリックは反応せず、2 回目で開始できた。録画中は窓が最小化されるため、撮影の前に窓を戻した。
+保存された mp4 は、確認のあと削除した（<code>~/Downloads</code> に残していない）。</p>
+
+<h2>付録: 実行したハーネス（io_examples.cpp）</h2>
+<details><summary>ソースを表示</summary><pre>// Function-level input/output examples. Each section calls real project functions
+// and prints the inputs and the actual results.
+#include &lt;cstdio&gt;
+#include &lt;cstring&gt;
+#include &lt;ctime&gt;
+#include &lt;filesystem&gt;
+#include &lt;string&gt;
+#include &lt;vector&gt;
+
+#include "audio/mixer.hpp"
+#include "audio/opus_encoder.hpp"
+#include "audio/sample_ring.hpp"
+#include "app/cpu_pacing.hpp"
+#include "app/errors.hpp"
+#include "config.hpp"
+#include "record/mux.hpp"
+#include "record/segment.hpp"
+#include "storage/disk_policy.hpp"
+#include "storage/naming.hpp"
+#include "storage/state_file.hpp"
+#include "video/h264_encoder.hpp"
+#include "video/letterbox.hpp"
+#include "video/repeat.hpp"
+#include "video/skip_slice.hpp"
+
+using namespace vr;
+
+static void hex(const char* label, const std::vector&lt;std::uint8_t&gt;&amp; v, std::size_t maxBytes) {
+    std::printf("%s (%zu bytes):", label, v.size());
+    for (std::size_t i = 0; i &lt; v.size() &amp;&amp; i &lt; maxBytes; ++i) std::printf(" %02x", v[i]);
+    std::printf(v.size() &gt; maxBytes ? " ...\n" : "\n");
+}
+
+int main() {
+    const std::filesystem::path work = "/tmp/claude-501/s/582984426485/scratchpad/harness/work";
+    std::error_code ec;
+    std::filesystem::remove_all(work, ec);
+    std::filesystem::create_directories(work, ec);
+
+    std::printf("== audio::mixFrame ==\n");
+    {
+        const float mic[] = {0.5f, -0.5f, 0.9f, 0.0f};
+        const float spk[] = {0.4f, -0.6f, 0.4f, 0.0f};
+        float out[4];
+        audio::mixFrame(mic, spk, out, 4, false);
+        std::printf("input mic = [0.5, -0.5, 0.9, 0.0], speaker = [0.4, -0.6, 0.4, 0.0], muteMic = false\n");
+        std::printf("output    = [%.2f, %.2f, %.2f, %.2f]\n", out[0], out[1], out[2], out[3]);
+        audio::mixFrame(mic, spk, out, 4, true);
+        std::printf("same input, muteMic = true\n");
+        std::printf("output    = [%.2f, %.2f, %.2f, %.2f]\n\n", out[0], out[1], out[2], out[3]);
+    }
+
+    std::printf("== audio::rmsDb ==\n");
+    {
+        const float half[] = {0.5f, 0.5f, 0.5f, 0.5f};
+        const float zero[] = {0.0f, 0.0f, 0.0f, 0.0f};
+        const float quiet[] = {0.0001f, 0.0001f, 0.0001f, 0.0001f};
+        std::printf("input [0.5 x4]      -&gt; %.4f dB\n", audio::rmsDb(half, 4));
+        std::printf("input [0.0 x4]      -&gt; %.4f dB (floor)\n", audio::rmsDb(zero, 4));
+        std::printf("input [0.0001 x4]   -&gt; %.4f dB (clamped to the -60 dB floor)\n\n", audio::rmsDb(quiet, 4));
+    }
+
+    std::printf("== audio::SampleRing (capacity 4) ==\n");
+    {
+        audio::SampleRing ring(4);
+        const float in3[] = {1.0f, 2.0f, 3.0f};
+        ring.push(in3, 3);
+        float out[5] = {9, 9, 9, 9, 9};
+        const std::size_t got = ring.pop(out, 5);
+        std::printf("push [1, 2, 3]; pop(5) returns %zu, out = [%g, %g, %g, %g, %g], overflowed = %s\n", got,
+                    out[0], out[1], out[2], out[3], out[4], ring.overflowed() ? "true" : "false");
+        const float in6[] = {1, 2, 3, 4, 5, 6};
+        ring.push(in6, 6);
+        std::printf("push [1..6] into an empty ring of 4 -&gt; overflowed = %s (the extra samples are dropped)\n\n",
+                    ring.overflowed() ? "true" : "false");
+    }
+
+    std::printf("== RepeatDetector::isRepeat ==\n");
+    {
+        RepeatDetector det;
+        const std::vector&lt;std::uint8_t&gt; a(12, 16), b(12, 17);
+        std::printf("frames A, A, B -&gt; isRepeat = %s, %s, %s\n", det.isRepeat(a) ? "true" : "false",
+                    det.isRepeat(a) ? "true" : "false", det.isRepeat(b) ? "true" : "false");
+        std::printf("(the first frame is never a repeat; a changed byte ends the run)\n\n");
+    }
+
+    std::printf("== pacing (cpu_pacing) ==\n");
+    std::printf("cpuPercent(cpu=0.5 s, wall=1.0 s, cores=4) = %.2f\n", pacing::cpuPercent(0.5, 1.0, 4));
+    std::printf("nextLevel(level=0, percent=12.5) = %d  (10 fps -&gt; 8 fps)\n", pacing::nextLevel(0, 12.5));
+    std::printf("nextLevel(level=0, percent=9.0)  = %d  (no change)\n", pacing::nextLevel(0, 9.0));
+    std::printf("nextLevel(level=2, percent=50.0) = %d  (5 fps is the last level)\n", pacing::nextLevel(2, 50.0));
+    std::printf("frameStepTicks(10) = %d, frameStepTicks(8) = %d, frameStepTicks(5) = %d\n\n",
+                pacing::frameStepTicks(10), pacing::frameStepTicks(8), pacing::frameStepTicks(5));
+
+    std::printf("== disk policy ==\n");
+    {
+        const std::uint64_t G = config::kGiB;
+        std::printf("canStartRecording(free = 5.9 GiB) = %s\n", canStartRecording(G * 59 / 10) ? "true" : "false");
+        std::printf("canStartRecording(free = 6.0 GiB) = %s\n", canStartRecording(G * 6) ? "true" : "false");
+        std::printf("shouldStopForSpace(free = 1.0 GiB, intermediate = 0.8 GiB) = %s  (needs &gt;= 1.3 GiB)\n",
+                    shouldStopForSpace(G, G * 8 / 10) ? "true" : "false");
+        std::printf("canMux(free = 0.7 GiB, intermediate = 0.5 GiB) = %s  (needs &gt;= 0.7 GiB)\n",
+                    canMux(G * 7 / 10, G / 2) ? "true" : "false");
+        std::printf("canMux(free = 0.6 GiB, intermediate = 0.5 GiB) = %s\n\n", canMux(G * 6 / 10, G / 2) ? "true" : "false");
+    }
+
+    std::printf("== errors (errorMessage / truncateWithEllipsis) ==\n");
+    std::printf("errorMessage(DiskStopped) = \"%s\"\n", errorMessage(RecorderError::DiskStopped).c_str());
+    std::printf("errorMessage(Other, \"boom\") = \"%s\"\n", errorMessage(RecorderError::Other, "boom").c_str());
+    std::printf("truncateWithEllipsis(\"Audio overflow. Recording not saved.\", 20) = \"%s\"\n",
+                truncateWithEllipsis("Audio overflow. Recording not saved.", 20).c_str());
+    std::printf("truncateWithEllipsis(\"Disk full.\", 20) = \"%s\"\n\n", truncateWithEllipsis("Disk full.", 20).c_str());
+
+    std::printf("== naming ==\n");
+    {
+        std::tm tm{};
+        tm.tm_year = 2026 - 1900; tm.tm_mon = 11; tm.tm_mday = 9; tm.tm_hour = 14; tm.tm_min = 30; tm.tm_sec = 25;
+        std::printf("recordingDirName = \"%s\"\n", recordingDirName(tm).c_str());
+        std::printf("screenFileName   = \"%s\"\n", screenFileName(tm).c_str());
+        std::printf("segmentFileName(1) = \"%s\", segmentFileName(12) = \"%s\"\n\n",
+                    segmentFileName(1).c_str(), segmentFileName(12).c_str());
+    }
+
+    std::printf("== state file (toJson / fromJson) ==\n");
+    {
+        StateInfo info;
+        info.state = "recording";
+        info.startedAt = "2026-12-09T14:30:25";
+        info.encoder = "libx264";
+        info.framesRecorded = 1200;
+        info.fps = 8;
+        info.fpsChanges = {{1200, 8}};
+        const std::string json = toJson(info);
+        std::printf("toJson(input) =\n%s", json.c_str());
+        const auto back = fromJson(json);
+        std::printf("fromJson(that text) -&gt; state = \"%s\", startedAt = \"%s\", encoder = \"%s\", framesRecorded = %llu\n",
+                    back ? back-&gt;state.c_str() : "(none)", back ? back-&gt;startedAt.c_str() : "",
+                    back ? back-&gt;encoder.c_str() : "", back ? static_cast&lt;unsigned long long&gt;(back-&gt;framesRecorded) : 0ULL);
+        std::printf("(fromJson reads only version, state, startedAt, encoder, framesRecorded, partialPath)\n\n");
+    }
+
+    std::printf("== H.264 encoder (libx264) and avcC ==\n");
+    std::string why;
+    auto enc = video::H264Encoder::open(config::kVideoWidth, config::kVideoHeight, config::kVideoFps,
+                                        config::kVideoBitrate, why);
+    if (!enc) {
+        std::printf("open failed: %s\n", why.c_str());
+        return 1;
+    }
+    std::printf("encoder name = %s\n", enc-&gt;name().c_str());
+    hex("avcC (extradata)", enc-&gt;extradata(), 24);
+    video::ParamSets ps;
+    const bool okParams = video::parseAvcC(enc-&gt;extradata(), ps);
+    std::printf("parseAvcC -&gt; %s: log2MaxFrameNum = %d, picSizeInMbs = %u, numRefIdxDefault = %d, "
+                "weightedPred = %s, deblockControl = %s\n",
+                okParams ? "true" : "false", ps.log2MaxFrameNum, ps.picSizeInMbs, ps.numRefIdxDefault,
+                ps.weightedPred ? "true" : "false", ps.deblockControl ? "true" : "false");
+    hex("makeSkipPicture(frame_num = 1)", video::makeSkipPicture(ps, 1), 40);
+    std::printf("frameNumFor(picIndex=5, lastIdr=0, 4)   = %u\n", video::frameNumFor(5, 0, 4));
+    std::printf("frameNumFor(picIndex=17, lastIdr=16, 4) = %u  (wraps at 16)\n", video::frameNumFor(17, 16, 4));
+    std::printf("frameNumFor(picIndex=16, lastIdr=16, 4) = %u  (IDR is 0)\n\n", video::frameNumFor(16, 16, 4));
+
+    std::printf("== letterbox + encode + repeat (1 source frame, 4 frames) ==\n");
+    const int srcW = 640, srcH = 480;
+    auto lb = video::Letterbox::create(srcW, srcH, config::kVideoWidth, config::kVideoHeight);
+    std::vector&lt;std::uint8_t&gt; bgraA(static_cast&lt;std::size_t&gt;(srcW) * srcH * 4, 100);
+    std::vector&lt;std::uint8_t&gt; bgraB(static_cast&lt;std::size_t&gt;(srcW) * srcH * 4, 200);
+    std::vector&lt;std::uint8_t&gt; yuvA(lb-&gt;frameBytes()), yuvB(lb-&gt;frameBytes());
+    lb-&gt;convert(bgraA.data(), yuvA.data());
+    lb-&gt;convert(bgraA.data(), yuvA.data());
+    lb-&gt;convert(bgraB.data(), yuvB.data());
+    std::printf("Letterbox 640x480 -&gt; 1920x1080: frameBytes = %zu (= 1920*1080*3/2)\n", lb-&gt;frameBytes());
+    std::printf("top-left pixel Y = %u (letterbox black = 16), centre Y (gray 100 input) = %u\n",
+                yuvA[0], yuvA[(540 * 1920) + 960]);
+    video::EncodedPacket dummy;
+    (void)dummy;
+    RepeatDetector det;
+    std::vector&lt;std::uint8_t&gt; out;
+    int encodedCount = 0;
+    const std::vector&lt;std::vector&lt;std::uint8_t&gt;*&gt; frames = {&amp;yuvA, &amp;yuvA, &amp;yuvA, &amp;yuvB};
+    const char* names[] = {"A", "A", "A", "B"};
+    for (std::size_t i = 0; i &lt; frames.size(); ++i) {
+        const bool rep = det.isRepeat(*frames[i]);
+        if (rep) {
+            std::printf("  frame %zu (%s): repeat -&gt; REPEAT record, not encoded\n", i, names[i]);
+            continue;
+        }
+        std::vector&lt;video::EncodedPacket&gt; pk;
+        enc-&gt;encode(frames[i]-&gt;data(), static_cast&lt;std::int64_t&gt;(i) * 4, pk, i == 0);
+        for (const auto&amp; p : pk) {
+            std::printf("  frame %zu (%s): encoded -&gt; %zu bytes, keyframe = %s, pts = %lld\n", i, names[i],
+                        p.data.size(), p.keyframe ? "true" : "false", static_cast&lt;long long&gt;(p.pts));
+            ++encodedCount;
+        }
+    }
+    std::printf("encoded packets = %d of 4 frames\n\n", encodedCount);
+
+    std::printf("== Opus encoder ==\n");
+    std::string whyOpus;
+    auto opus = audio::OpusEncoder::open(config::kAudioRate, config::kAudioBitrate, whyOpus);
+    if (!opus) {
+        std::printf("opus open failed: %s\n", whyOpus.c_str());
+        return 1;
+    }
+    hex("OpusHead (extradata)", opus-&gt;extradata(), 24);
+    std::vector&lt;float&gt; silence(960, 0.0f), tone(960);
+    for (std::size_t i = 0; i &lt; tone.size(); ++i) tone[i] = 0.3f * static_cast&lt;float&gt;(((i / 24) % 2) ? 1 : -1);
+    std::vector&lt;video::EncodedPacket&gt; ap;
+    opus-&gt;encode(silence.data(), 960, 0, ap);
+    opus-&gt;encode(tone.data(), 960, 960, ap);
+    for (const auto&amp; p : ap) std::printf("encode 960 samples at pts %lld -&gt; %zu bytes, keyframe = %s\n",
+                                         static_cast&lt;long long&gt;(p.pts), p.data.size(), p.keyframe ? "true" : "false");
+    std::printf("\n");
+
+    std::printf("== SegmentWriter / SegmentReader round trip ==\n");
+    {
+        const auto seg = work / "seg-0001.bin";
+        auto w = SegmentWriter::create(seg, 1);
+        Record cfg;
+        cfg.type = RecordType::Config;
+        cfg.data = {1, 0xAB, 0xCD};
+        w-&gt;write(cfg);
+        Record vid;
+        vid.type = RecordType::Video;
+        vid.flags = kFlagKeyframe;
+        vid.timestamp = 0;
+        vid.data = {0, 0, 0, 1, 0x65, 0x88};
+        w-&gt;write(vid);
+        Record rep;
+        rep.type = RecordType::Repeat;
+        rep.timestamp = 4;
+        w-&gt;write(rep);
+        Record aud;
+        aud.type = RecordType::Audio;
+        aud.timestamp = 0;
+        aud.data = {0xFC, 0x01, 0x02};
+        w-&gt;write(aud);
+        w-&gt;close();
+        std::printf("wrote %s, bytes = %llu (16 file header + 4 records: 16+3, 16+6, 16+0, 16+3)\n",
+                    seg.filename().string().c_str(), static_cast&lt;unsigned long long&gt;(w-&gt;bytesWritten()));
+        std::vector&lt;std::uint8_t&gt; raw(32);
+        std::FILE* f = std::fopen(seg.c_str(), "rb");
+        const std::size_t n = std::fread(raw.data(), 1, raw.size(), f);
+        std::fclose(f);
+        raw.resize(n);
+        hex("first 32 bytes", raw, 32);
+        auto r = SegmentReader::open(seg);
+        Record rec;
+        while (r-&gt;next(rec)) {
+            std::printf("  read type = %d, flags = %d, timestamp = %lld, data = %zu bytes\n",
+                        static_cast&lt;int&gt;(rec.type), rec.flags, static_cast&lt;long long&gt;(rec.timestamp), rec.data.size());
+        }
+        std::printf("reader ok = %s, segment index = %u\n\n", r-&gt;ok() ? "true" : "false", r-&gt;index());
+    }
+
+    std::printf("== mux: 4 frames (1 REPEAT) + 3 audio packets -&gt; mp4 ==\n");
+    {
+        const auto dir = work / "mux";
+        std::filesystem::create_directories(dir, ec);
+        auto w = SegmentWriter::create(dir / "seg-0001.bin", 1);
+        std::string eOpus3;
+        auto opus3 = audio::OpusEncoder::open(config::kAudioRate, config::kAudioBitrate, eOpus3);
+        auto avcc = enc-&gt;extradata();
+        Record c1;
+        c1.type = RecordType::Config;
+        c1.data.push_back(1);
+        c1.data.insert(c1.data.end(), avcc.begin(), avcc.end());
+        w-&gt;write(c1);
+        Record c2;
+        c2.type = RecordType::Config;
+        c2.data.push_back(2);
+        c2.data.insert(c2.data.end(), opus3-&gt;extradata().begin(), opus3-&gt;extradata().end());
+        w-&gt;write(c2);
+        // Re-encode the frames freshly for the mux demo (the encoder state is shared, so use a new encoder).
+        std::string e2;
+        auto enc2 = video::H264Encoder::open(config::kVideoWidth, config::kVideoHeight, config::kVideoFps,
+                                             config::kVideoBitrate, e2);
+        RepeatDetector d2;
+        std::int64_t tick = 0;
+        int videoWritten = 0;
+        for (std::size_t i = 0; i &lt; frames.size(); ++i) {
+            if (d2.isRepeat(*frames[i])) {
+                Record rep;
+                rep.type = RecordType::Repeat;
+                rep.timestamp = tick;
+                w-&gt;write(rep);
+            } else {
+                std::vector&lt;video::EncodedPacket&gt; pk;
+                enc2-&gt;encode(frames[i]-&gt;data(), tick, pk, i == 0);
+                for (auto&amp; p : pk) {
+                    Record v;
+                    v.type = RecordType::Video;
+                    v.flags = p.keyframe ? kFlagKeyframe : 0;
+                    v.timestamp = p.pts;
+                    v.data = p.data;
+                    w-&gt;write(v);
+                    ++videoWritten;
+                }
+            }
+            tick += config::kTickRate / config::kVideoFps;
+        }
+        for (int k = 0; k &lt; 3; ++k) {
+            std::vector&lt;video::EncodedPacket&gt; ap2;
+            opus3-&gt;encode(tone.data(), 960, static_cast&lt;std::int64_t&gt;(k) * 960, ap2);
+            for (auto&amp; p : ap2) {
+                Record a;
+                a.type = RecordType::Audio;
+                a.timestamp = p.pts;
+                a.data = p.data;
+                w-&gt;write(a);
+            }
+        }
+        w-&gt;close();
+        const auto out = work / "demo.mp4";
+        const auto res = record::muxToMp4(dir, out, nullptr, 4);
+        std::printf("muxToMp4 -&gt; ok = %s, error = \"%s\", videoFrames = %llu\n", res.ok ? "true" : "false",
+                    res.error.c_str(), static_cast&lt;unsigned long long&gt;(res.videoFrames));
+        std::printf("videoWritten (encoded packets) = %d\n", videoWritten);
+        std::printf("output file size = %llu bytes\n", static_cast&lt;unsigned long long&gt;(std::filesystem::file_size(out)));
+    }
+    return 0;
+}
+</pre></details>
+<details><summary>出力（全文）</summary><pre>== audio::mixFrame ==
+input mic = [0.5, -0.5, 0.9, 0.0], speaker = [0.4, -0.6, 0.4, 0.0], muteMic = false
+output    = [0.90, -1.00, 1.00, 0.00]
+same input, muteMic = true
+output    = [0.40, -0.60, 0.40, 0.00]
+
+== audio::rmsDb ==
+input [0.5 x4]      -&gt; -6.0206 dB
+input [0.0 x4]      -&gt; -60.0000 dB (floor)
+input [0.0001 x4]   -&gt; -60.0000 dB (clamped to the -60 dB floor)
+
+== audio::SampleRing (capacity 4) ==
+push [1, 2, 3]; pop(5) returns 3, out = [1, 2, 3, 0, 0], overflowed = false
+push [1..6] into an empty ring of 4 -&gt; overflowed = true (the extra samples are dropped)
+
+== RepeatDetector::isRepeat ==
+frames A, A, B -&gt; isRepeat = false, true, false
+(the first frame is never a repeat; a changed byte ends the run)
+
+== pacing (cpu_pacing) ==
+cpuPercent(cpu=0.5 s, wall=1.0 s, cores=4) = 12.50
+nextLevel(level=0, percent=12.5) = 1  (10 fps -&gt; 8 fps)
+nextLevel(level=0, percent=9.0)  = 0  (no change)
+nextLevel(level=2, percent=50.0) = 2  (5 fps is the last level)
+frameStepTicks(10) = 4, frameStepTicks(8) = 5, frameStepTicks(5) = 8
+
+== disk policy ==
+canStartRecording(free = 5.9 GiB) = false
+canStartRecording(free = 6.0 GiB) = true
+shouldStopForSpace(free = 1.0 GiB, intermediate = 0.8 GiB) = true  (needs &gt;= 1.3 GiB)
+canMux(free = 0.7 GiB, intermediate = 0.5 GiB) = true  (needs &gt;= 0.7 GiB)
+canMux(free = 0.6 GiB, intermediate = 0.5 GiB) = false
+
+== errors (errorMessage / truncateWithEllipsis) ==
+errorMessage(DiskStopped) = "Disk full. Recording not saved."
+errorMessage(Other, "boom") = "An error occurred: boom"
+truncateWithEllipsis("Audio overflow. Recording not saved.", 20) = "Audio overflow. Rec…"
+truncateWithEllipsis("Disk full.", 20) = "Disk full."
+
+== naming ==
+recordingDirName = "recording-20261209_143025"
+screenFileName   = "screen_20261209_143025.mp4"
+segmentFileName(1) = "seg-0001.bin", segmentFileName(12) = "seg-0012.bin"
+
+== state file (toJson / fromJson) ==
+toJson(input) =
+{
+  "version": 1,
+  "state": "recording",
+  "startedAt": "2026-12-09T14:30:25",
+  "encoder": "libx264",
+  "partialPath": null,
+  "framesRecorded": 1200,
+  "fps": 8,
+  "fpsChanges": [[1200, 8]]
+}
+fromJson(that text) -&gt; state = "recording", startedAt = "2026-12-09T14:30:25", encoder = "libx264", framesRecorded = 1200
+(fromJson reads only version, state, startedAt, encoder, framesRecorded, partialPath)
+
+== H.264 encoder (libx264) and avcC ==
+encoder name = libx264
+avcC (extradata) (42 bytes): 00 00 00 01 67 64 00 28 ac b4 03 c0 11 3f 2e 02 d4 18 18 19 00 00 03 00 ...
+parseAvcC -&gt; true: log2MaxFrameNum = 4, picSizeInMbs = 8160, numRefIdxDefault = 1, weightedPred = true, deblockControl = true
+makeSkipPicture(frame_num = 1) (11 bytes): 00 00 00 01 41 9a 26 3c 00 3f c3
+frameNumFor(picIndex=5, lastIdr=0, 4)   = 5
+frameNumFor(picIndex=17, lastIdr=16, 4) = 1  (wraps at 16)
+frameNumFor(picIndex=16, lastIdr=16, 4) = 0  (IDR is 0)
+
+== letterbox + encode + repeat (1 source frame, 4 frames) ==
+Letterbox 640x480 -&gt; 1920x1080: frameBytes = 3110400 (= 1920*1080*3/2)
+top-left pixel Y = 16 (letterbox black = 16), centre Y (gray 100 input) = 102
+  frame 0 (A): encoded -&gt; 7207 bytes, keyframe = true, pts = 0
+  frame 1 (A): repeat -&gt; REPEAT record, not encoded
+  frame 2 (A): repeat -&gt; REPEAT record, not encoded
+  frame 3 (B): encoded -&gt; 94 bytes, keyframe = false, pts = 12
+encoded packets = 2 of 4 frames
+
+== Opus encoder ==
+OpusHead (extradata) (19 bytes): 4f 70 75 73 48 65 61 64 01 01 38 01 80 bb 00 00 00 00 00
+encode 960 samples at pts -312 -&gt; 3 bytes, keyframe = true
+encode 960 samples at pts 648 -&gt; 554 bytes, keyframe = true
+
+== SegmentWriter / SegmentReader round trip ==
+wrote seg-0001.bin, bytes = 92 (16 file header + 4 records: 16+3, 16+6, 16+0, 16+3)
+first 32 bytes (32 bytes): 56 52 53 47 01 00 00 00 01 00 00 00 00 00 00 00 10 00 00 00 03 00 00 00 00 00 00 00 00 00 00 00
+  read type = 16, flags = 0, timestamp = 0, data = 3 bytes
+  read type = 1, flags = 1, timestamp = 0, data = 6 bytes
+  read type = 3, flags = 0, timestamp = 4, data = 0 bytes
+  read type = 2, flags = 0, timestamp = 0, data = 3 bytes
+reader ok = true, segment index = 1
+
+== mux: 4 frames (1 REPEAT) + 3 audio packets -&gt; mp4 ==
+muxToMp4 -&gt; ok = true, error = "", videoFrames = 4
+videoWritten (encoded packets) = 2
+output file size = 10197 bytes
+</pre></details>
+</body></html>
