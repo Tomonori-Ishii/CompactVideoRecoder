@@ -1,0 +1,449 @@
+#include "app/recorder.hpp"
+
+#include <atomic>
+#include <chrono>
+#include <cstring>
+#include <ctime>
+#include <cstring>
+#include <mutex>
+#include <optional>
+#include <thread>
+#include <vector>
+
+#include "app/format.hpp"
+#include "audio/capture.hpp"
+#include "audio/mixer.hpp"
+#include "audio/opus_encoder.hpp"
+#include "audio/sample_ring.hpp"
+#include "config.hpp"
+#include "platform/platform.hpp"
+#include "record/mux.hpp"
+#include "record/segment.hpp"
+#include "record/segment_sink.hpp"
+#include "storage/disk_policy.hpp"
+#include "storage/naming.hpp"
+#include "storage/state_file.hpp"
+#include "video/h264_encoder.hpp"
+#include "video/letterbox.hpp"
+
+namespace vr {
+
+using Clock = std::chrono::steady_clock;
+
+struct Recorder::Impl {
+    // 状態
+    std::atomic<bool> running{false};
+    std::atomic<bool> stopRequested{false};
+    std::atomic<bool> paused{false};
+    std::atomic<bool> muted{false};
+    std::atomic<std::uint64_t> frames{0};
+    std::atomic<double> level{-60.0};
+    std::atomic<bool> speakerOk{false};
+    std::atomic<double> muxProgress{0.0};
+    std::atomic<int> stopCause{0};   // 0 なし、1 空き容量、2 取得失敗、3 書き込み失敗、4 音声の溢れ
+    std::mutex stateMu;
+
+    // 資源
+    std::unique_ptr<platform::ScreenCapture> capture;
+    platform::DisplayInfo info;
+    std::unique_ptr<video::Letterbox> letterbox;
+    std::unique_ptr<video::H264Encoder> h264;
+    std::unique_ptr<audio::OpusEncoder> opus;
+    audio::SampleRing micRing{static_cast<std::size_t>(config::kAudioRate) * 2};
+    audio::SampleRing speakerRing{static_cast<std::size_t>(config::kAudioRate) * 2};
+    std::unique_ptr<audio::AudioCapture> mic;
+    std::unique_ptr<audio::AudioCapture> speaker;
+    std::unique_ptr<record::SegmentSink> sink;
+    std::thread videoThread;
+    std::thread audioThread;
+
+    std::filesystem::path baseDir;      // userData
+    std::filesystem::path downloads;    // 出力先
+    std::filesystem::path recDir;
+    std::string startedAt;
+    std::string encoderName;
+    bool excludedWindow = false;
+
+    StateInfo state;
+
+    void saveState(const char* name, const std::optional<std::string>& partial) {
+        std::lock_guard<std::mutex> lock(stateMu);
+        state.state = name;
+        state.partialPath = partial;
+        state.framesRecorded = frames.load();
+        std::error_code ec;
+        writeStateFile(recDir, state, ec);
+    }
+
+    void videoLoop();
+    void audioLoop();
+};
+
+void Recorder::Impl::videoLoop() {
+    const std::size_t srcBytes = static_cast<std::size_t>(info.widthPx) * info.heightPx * 4;
+    std::vector<std::uint8_t> bgra(srcBytes);
+    std::vector<std::uint8_t> yuv(letterbox->frameBytes());
+    std::vector<video::EncodedPacket> packets;
+    std::uint64_t frameIndex = 0;
+    int failedGrabs = 0;
+    auto lastDiskCheck = Clock::now();
+    auto next = Clock::now();
+    const auto period = std::chrono::milliseconds(1000 / config::kVideoFps);
+
+    while (!stopRequested.load()) {
+        next += period;
+        std::this_thread::sleep_until(next);
+        if (paused.load()) continue;
+
+        // 取得（失敗が 3 秒以上続いたら止める）
+        if (capture->grab(bgra.data(), bgra.size(), info.widthPx, info.heightPx) != platform::Result::Ok) {
+            if (++failedGrabs >= config::kVideoFps * 3) {
+                stopCause = 2;
+                stopRequested = true;
+                break;
+            }
+            continue;
+        }
+        failedGrabs = 0;
+        letterbox->convert(bgra.data(), yuv.data());
+
+        if (!sink->selectForFrame(frameIndex)) {
+            stopCause = 3;
+            stopRequested = true;
+            break;
+        }
+        packets.clear();
+        if (!h264->encode(yuv.data(), static_cast<std::int64_t>(frameIndex), packets)) {
+            stopCause = 3;
+            stopRequested = true;
+            break;
+        }
+        for (auto& p : packets) {
+            Record rec;
+            rec.type = RecordType::Video;
+            rec.flags = p.keyframe ? kFlagKeyframe : 0;
+            rec.timestamp = p.pts;
+            rec.data = std::move(p.data);
+            if (!sink->write(rec)) {
+                stopCause = 3;
+                stopRequested = true;
+                break;
+            }
+        }
+        ++frameIndex;
+        frames = frameIndex;
+
+        // 10 秒ごとに空き容量を確かめる（design.md 9 章）
+        if (Clock::now() - lastDiskCheck >= std::chrono::seconds(config::kDiskCheckIntervalS)) {
+            lastDiskCheck = Clock::now();
+            std::uint64_t freeB = 0;
+            if (platform::freeBytes(baseDir, freeB) == platform::Result::Ok &&
+                shouldStopForSpace(freeB, sink->bytesWritten())) {
+                stopCause = 1;
+                stopRequested = true;
+            }
+        }
+        if (static_cast<int>(frameIndex) >= config::kMaxRecordingSeconds * config::kVideoFps) {
+            stopRequested = true;   // 上限（2 時間）
+        }
+    }
+}
+
+void Recorder::Impl::audioLoop() {
+    constexpr std::size_t kSamples = config::kOpusFrameSamples;
+    std::vector<float> mic(kSamples), spk(kSamples), out(kSamples);
+    std::vector<video::EncodedPacket> packets;
+    std::uint64_t sampleIndex = 0;
+    auto next = Clock::now();
+    const auto period = std::chrono::milliseconds(1000 * kSamples / config::kAudioRate);
+
+    while (!stopRequested.load()) {
+        next += period;
+        std::this_thread::sleep_until(next);
+        micRing.pop(mic.data(), kSamples);
+        speakerRing.pop(spk.data(), kSamples);
+        if (speakerRing.overflowed() || micRing.overflowed()) {
+            stopCause = 4;
+            stopRequested = true;
+            break;
+        }
+        if (paused.load()) continue;   // 一時停止中は入力を捨てる（時刻も進めない）
+
+        audio::mixFrame(mic.data(), spk.data(), out.data(), kSamples, muted.load());
+        level = audio::rmsDb(out.data(), kSamples);
+        packets.clear();
+        if (!opus->encode(out.data(), static_cast<int>(kSamples), static_cast<std::int64_t>(sampleIndex), packets)) {
+            stopCause = 3;
+            stopRequested = true;
+            break;
+        }
+        for (auto& p : packets) {
+            Record rec;
+            rec.type = RecordType::Audio;
+            rec.timestamp = p.pts;
+            rec.data = std::move(p.data);
+            if (!sink->write(rec)) {
+                stopCause = 3;
+                stopRequested = true;
+                break;
+            }
+        }
+        sampleIndex += kSamples;
+    }
+}
+
+Recorder::Recorder() : impl_(std::make_unique<Impl>()) {}
+
+Recorder::~Recorder() {
+    if (impl_ && impl_->running) {
+        RecorderError e{};
+        std::string d;
+        std::filesystem::path p;
+        stop(e, d, p);
+    }
+}
+
+bool Recorder::start(const RecordOptions& options, RecorderError& err, std::string& detail) {
+    Impl& m = *impl_;
+    if (m.running) {
+        err = RecorderError::Other;
+        detail = "すでに録画中";
+        return false;
+    }
+    m.stopRequested = false;
+    m.paused = false;
+    m.frames = 0;
+    m.stopCause = 0;
+    m.speakerOk = false;
+
+    // 保存先と空き容量（design.md 9、10.1 章）
+    if (platform::userDataDir(m.baseDir) != platform::Result::Ok) {
+        err = RecorderError::Other;
+        detail = "保存先を作れない";
+        return false;
+    }
+    if (platform::downloadsDir(m.downloads) != platform::Result::Ok) {
+        err = RecorderError::Other;
+        detail = "Downloads を作れない";
+        return false;
+    }
+    std::uint64_t freeB = 0;
+    if (platform::freeBytes(m.baseDir, freeB) != platform::Result::Ok || !canStartRecording(freeB)) {
+        err = RecorderError::DiskStart;
+        detail = m.baseDir.string();
+        return false;
+    }
+
+    const std::time_t now = std::time(nullptr);
+    const std::tm tm = localTime(now);
+    char iso[32] = {};
+    std::strftime(iso, sizeof iso, "%Y-%m-%dT%H:%M:%S", &tm);
+    m.startedAt = iso;   // design.md 10.3: "YYYY-MM-DDTHH:MM:SS"
+    m.recDir = m.baseDir / recordingDirName(tm);
+    std::error_code ec;
+    std::filesystem::create_directories(m.recDir, ec);
+    if (ec) {
+        err = RecorderError::Other;
+        detail = "録画フォルダを作れない";
+        return false;
+    }
+
+    // 画面
+    m.capture = platform::createScreenCapture();
+    if (!m.capture || m.capture->open(m.info) != platform::Result::Ok) {
+        err = RecorderError::CaptureDenied;
+        detail.clear();
+        return false;
+    }
+
+    // 符号化器
+    std::string why;
+    m.letterbox = video::Letterbox::create(m.info.widthPx, m.info.heightPx, config::kVideoWidth, config::kVideoHeight);
+    m.h264 = video::H264Encoder::open(config::kVideoWidth, config::kVideoHeight, config::kVideoFps,
+                                      config::kVideoBitrate, why);
+    if (!m.letterbox || !m.h264) {
+        err = RecorderError::Other;
+        detail = why.empty() ? "映像の符号化器を開けない" : why;
+        return false;
+    }
+    m.encoderName = m.h264->name();
+    m.opus = audio::OpusEncoder::open(config::kAudioRate, config::kAudioBitrate, why);
+    if (!m.opus) {
+        err = RecorderError::Other;
+        detail = why;
+        return false;
+    }
+
+    // セグメントの設定（avcC と OpusHead）
+    m.sink = std::make_unique<record::SegmentSink>(m.recDir);
+    std::vector<Record> configs;
+    Record avcc;
+    avcc.type = RecordType::Config;
+    avcc.data.push_back(1);
+    avcc.data.insert(avcc.data.end(), m.h264->extradata().begin(), m.h264->extradata().end());
+    Record opusHead;
+    opusHead.type = RecordType::Config;
+    opusHead.data.push_back(2);
+    opusHead.data.insert(opusHead.data.end(), m.opus->extradata().begin(), m.opus->extradata().end());
+    configs.push_back(avcc);
+    configs.push_back(opusHead);
+    m.sink->setConfig(std::move(configs));
+
+    // マイク（必要なとき）
+    if (options.useMic) {
+        std::string micId = options.micId;
+        if (micId.empty()) {
+            const auto inputs = platform::listInputDevices();
+            if (inputs.empty()) {
+                err = RecorderError::NoMicDevices;
+                detail.clear();
+                return false;
+            }
+            micId = inputs.front().id;
+        }
+        int native = 0;
+        m.mic = audio::AudioCapture::open(micId, config::kAudioRate, m.micRing, native);
+        if (!m.mic) {
+            err = platform::errorFromNative(native);
+            detail.clear();
+            return false;
+        }
+        if (!m.mic->start()) {
+            err = RecorderError::MicBusy;
+            detail.clear();
+            return false;
+        }
+    }
+
+    // スピーカー（取れなければマイクだけで録る）
+    if (options.useSpeaker) {
+        platform::LoopbackTarget target{};
+        if (platform::findLoopbackTarget(target) == platform::Result::Ok) {
+            int native = 0;
+            m.speaker = audio::AudioCapture::open(target.deviceId, config::kAudioRate, m.speakerRing, native);
+            if (m.speaker && m.speaker->start()) {
+                m.speakerOk = true;
+            } else {
+                m.speaker.reset();
+            }
+        }
+    }
+
+    // 録画中は窓を最小化する（映像に映らない。タスクバーから戻せる）
+    m.excludedWindow = m.capture->setWindowExcluded(true) == platform::Result::Ok;
+
+    m.state = StateInfo{};
+    m.state.startedAt = m.startedAt;
+    m.state.encoder = m.encoderName;
+    m.saveState("recording", std::nullopt);
+
+    m.running = true;
+    m.videoThread = std::thread([&m] { m.videoLoop(); });
+    m.audioThread = std::thread([&m] { m.audioLoop(); });
+    return true;
+}
+
+void Recorder::setPaused(bool paused) { impl_->paused = paused; }
+void Recorder::setMuted(bool muted) { impl_->muted = muted; }
+
+bool Recorder::stop(RecorderError& err, std::string& detail, std::filesystem::path& savedPath) {
+    Impl& m = *impl_;
+    if (!m.running) {
+        err = RecorderError::Other;
+        detail = "録画していない";
+        return false;
+    }
+    m.stopRequested = true;
+    if (m.videoThread.joinable()) m.videoThread.join();
+    if (m.audioThread.joinable()) m.audioThread.join();
+    m.running = false;
+    m.saveState("stopping", std::nullopt);
+
+    // 録音を止め、符号化器を流し切る
+    if (m.mic) m.mic->stop();
+    if (m.speaker) m.speaker->stop();
+    std::vector<video::EncodedPacket> packets;
+    m.h264->flush(packets);
+    for (auto& p : packets) {
+        Record rec;
+        rec.type = RecordType::Video;
+        rec.flags = p.keyframe ? kFlagKeyframe : 0;
+        rec.timestamp = p.pts;
+        rec.data = std::move(p.data);
+        m.sink->write(rec);
+    }
+    std::vector<video::EncodedPacket> audioPackets;
+    m.opus->flush(audioPackets);
+    for (auto& p : audioPackets) {
+        Record rec;
+        rec.type = RecordType::Audio;
+        rec.timestamp = p.pts;
+        rec.data = std::move(p.data);
+        m.sink->write(rec);
+    }
+    const std::uint64_t intermediate = m.sink->bytesWritten();
+    m.sink->close();
+    if (m.excludedWindow) m.capture->setWindowExcluded(false);   // 窓を元に戻す
+    m.capture.reset();
+
+    const int cause = m.stopCause.load();
+    if (cause == 2 || cause == 3 || cause == 4) {
+        m.saveState("failed", std::nullopt);
+        if (cause == 2) err = RecorderError::CaptureFailed;
+        else if (cause == 3) err = RecorderError::WriteFailed;
+        else err = RecorderError::AudioOverflow;
+        detail.clear();
+        return false;
+    }
+
+    // 空き容量（mp4 を作れるか。design.md 9 章）
+    std::uint64_t freeB = 0;
+    const bool enoughSpace = platform::freeBytes(m.downloads, freeB) == platform::Result::Ok &&
+                             canMux(freeB, intermediate);
+    if (cause == 1 || !enoughSpace) {
+        m.saveState("stopped-space", std::nullopt);
+        err = RecorderError::DiskStopped;
+        detail = m.downloads.string();
+        return false;
+    }
+
+    // mp4 を作る（再符号化しない）
+    const std::tm tm = localTime(std::time(nullptr));
+    const std::filesystem::path finalPath = m.downloads / screenFileName(tm);
+    const std::filesystem::path partial = finalPath.string() + ".partial";
+    m.saveState("stopping", partial.string());
+    m.muxProgress = 0.0;
+    const auto mux = record::muxToMp4(m.recDir, partial,
+                                      [&m](double p) { m.muxProgress = p; }, m.frames.load());
+    if (!mux.ok) {
+        std::error_code ec;
+        std::filesystem::remove(partial, ec);
+        m.saveState("failed", std::nullopt);
+        err = RecorderError::MuxFailed;
+        detail = mux.error;
+        return false;
+    }
+    std::error_code ec;
+    platform::renameReplace(partial, finalPath, ec);
+    if (ec) {
+        std::filesystem::remove(partial, ec);
+        m.saveState("failed", std::nullopt);
+        err = RecorderError::MuxFailed;
+        detail = "名前の変更に失敗";
+        return false;
+    }
+    m.saveState("saved", std::nullopt);
+    std::filesystem::remove_all(m.recDir, ec);
+    savedPath = finalPath;
+    return true;
+}
+
+bool Recorder::isRecording() const { return impl_->running.load(); }
+std::uint64_t Recorder::framesRecorded() const { return impl_->frames.load(); }
+double Recorder::levelDb() const { return impl_->level.load(); }
+bool Recorder::speakerAvailable() const { return impl_->speakerOk.load(); }
+double Recorder::muxProgress() const { return impl_->muxProgress.load(); }
+const std::string& Recorder::encoderName() const { return impl_->encoderName; }
+const std::filesystem::path& Recorder::recordingDir() const { return impl_->recDir; }
+
+}  // namespace vr

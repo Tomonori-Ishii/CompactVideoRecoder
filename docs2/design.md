@@ -1,0 +1,628 @@
+# VideoRecoder C++ 版 共通設計仕様書
+
+- **版**: 3.1（C++17 に変更。macOS の画面取得は Objective-C++。H-1〜H-3、H-5 を決定、H-6 は未加入）
+- **日付**: 2026-12-09
+- **対象 OS**: Linux（X11）、Windows。macOS は対象に含めるが、方針は保留（[platform/macos.md](platform/macos.md)）。
+- **OS ごとの設計**: [platform/linux.md](platform/linux.md)、[platform/windows.md](platform/windows.md)、[platform/macos.md](platform/macos.md)
+- **機能一覧**: [features.json](features.json)（機能 ID は既存版の F-XXX を引き継ぐ。各機能に対象 OS と OS ごとの検証状況がある）
+
+この文書は、OS に依存しない部分だけを書く。OS 依存の部分（画面の取得、音声デバイス、保存先、DPI など）は、`platform/` の文書と第 17 章のインターフェースで扱う。
+
+---
+
+## 1. 目的と範囲
+
+### 1.1 目的
+
+画面（プライマリ画面）の映像と、マイク・スピーカーの音声を、1 本の mp4 に録画する小さな常駐ツール。操作は「開始」「一時停止」「再開」「停止」「マイクのミュート」の 5 つだけ。
+
+### 1.2 引き継ぐ仕様
+
+- 映像: H.264、mp4、1920×1080、10fps 固定（CFR）、約 3Mbps（可変、目標値）。
+- 音声: Opus、48kHz、モノラル、128kbps。マイクとスピーカーを混合して 1 トラックにする。
+- 録画時間の上限: 2 時間で自動停止し、ここまでを保存する。
+- 一時停止中は映像と音声を記録しない。mp4 の長さは、一時停止を除いた経過時間と一致する。
+- 保存先は Downloads に固定。保存先のダイアログは出さない。ファイル名は `screen_YYYYMMDD_HHMMSS.mp4`（録画開始時刻）。
+- 録画は、停止時に mp4 の作成が成功したときだけ見られる。
+- 窓は固定サイズ 292×80（論理ピクセル）。リサイズ、最大化、全画面化はできない。
+- 録画中は CPU 使用率 10% 以下を目標にする（超えそうならフレームレートを下げる）。
+- 空き容量の確認、異常終了時の一時ファイルの掃除。
+
+### 1.3 継承しない要素
+
+- MP3 の出力（既存版で廃止済み）。
+- Electron、React、Vite、Node.js、npm、lamejs、AudioWorklet、preload、IPC、`Blob`。
+- pytest による静的検査（C++ 版は GoogleTest で検査する。第 15 章）。
+- 「待機中」「録音中」などの状態ラベル（F-015）。
+
+### 1.4 範囲外
+
+- 画面の選択 UI（内部では表示 ID で扱う）。
+- fps の変更手段（既定値 10。設定値の検査は実装する）。
+- インストーラー、コード署名、配布パッケージ（OS ごとに後で決める）。
+- Wayland 対応（第 1 版は X11 のみ。Linux 文書の O-5）。
+- エコーキャンセル、ノイズ抑制、自動音量調整。
+
+---
+
+## 2. 機能要件
+
+機能の一覧と受け入れ条件は [features.json](features.json) にある。ここでは、OS によらない振る舞いを書く。OS ごとの差は `platform/` の文書に書く。
+
+### 2.1 操作
+
+| 操作 | 条件 | 結果 |
+|---|---|---|
+| 開始 | 待機中 | 入力デバイス・画面取得・符号化を開始し、録画中へ |
+| 一時停止 | 録画中 | 映像・音声の記録を止める。経過時間は進まない |
+| 再開 | 一時停止中 | 同じ mp4 に続けて記録する |
+| 停止 | 録画中 / 一時停止中 | 録画を終え、一時ファイルから mp4 を作る。完了後は待機中へ |
+| ミュート | 録画中 / 一時停止中 | マイクの音を無音にする（時間軸は保つ）。開始のたびに解除された状態で始まる |
+
+- 一時停止と再開の処理は、完了するまで同じボタンの入力を無視する（F-020）。
+- 開始は、開始処理中または録画中に入力されても無視する（F-017）。
+- 停止処理が失敗したら、エラーを表示し、デバイスと符号化器を解放して待機中に戻る（F-019）。
+
+### 2.2 経過時間
+
+- 表示形式は `h:mm:ss.t`（例: `0:00:00.0`、`0:01:02.7`）。`t` は 100ms 単位の切り捨て。
+- 値は記録済みの映像フレーム数から求める: `elapsed_ms = frames * 100`（一時停止中は増えない）。
+- 表示は 30ms ごとに更新する。
+
+### 2.3 音量
+
+- 対象は録画中のマイクとスピーカーを混ぜた音声。ミュート中のマイクは無音として計算する。
+- 48kHz で 2400 サンプル（50ms）ごとに RMS を計算する。
+- `db = max(-60.0, 20 * log10(rms))`（rms が 0 のときは -60.0）。表示は小数点以下 1 桁（例: `-17.6 dB`）。
+- バーの割合は `(db + 60) / 60 * 100` を 0〜100 に収めた値。
+- 一時停止中は、バー 0%、dB 表示 `-60.0 dB` に戻す。
+- バーの色は灰色 1 色。
+
+### 2.4 マイク
+
+- 起動時と約 1 秒ごとに入力デバイスを列挙する。デバイス名がないものは「マイク N」（N は 1 から）と表示する。
+- 録画中と一時停止中は、選択を変えられない。
+- 前回の選択は保存しない。起動ごとに既定の入力デバイスを選ぶ。
+
+### 2.5 エラーと保存のメッセージ
+
+画面下の 1 行に表示する。表示文言は 3 OS で共通。
+
+| エラー種別 | 表示するメッセージ |
+|---|---|
+| マイクの許可がない | マイクの使用が許可されていません。OSやアプリのマイク設定を確認してください。 |
+| マイクが見つからない | マイクが見つかりません。マイクを接続してから再度お試しください。 |
+| マイクが使用中・読めない | マイクを使用できません。他のアプリがマイクを使用していないか確認してください。 |
+| 画面の取得ができない | 画面の録画が許可されていません。OSやアプリの画面収録の設定を確認してください。 |
+| 空き容量が足りない（開始時） | 空き容量が不足しているため、録画を始められません。 |
+| 空き容量不足で停止 | 空き容量が不足したため録画を止めました。途中の録画の場所: <パス> |
+| 保存中 | 保存しています… NN% |
+| 保存完了 | 保存しました: <絶対パス> |
+| その他 | エラーが発生しました: <詳細> |
+
+- エラーは 1 行に収め、入りきらない部分は末尾を `…` で省略する。全文はツールチップで確認できる。
+- 保存完了のメッセージだけを流す（ティッカー。第 6.4 章）。
+- デバイスが 1 つもないときは「マイクが見つかりません。マイクを接続してください。」と表示する。
+
+### 2.6 画面と窓
+
+- 対象は、プライマリ画面の全体。内部では表示 ID で保持する（UI は作らない）。
+- マウスカーソルは映像に含めない。
+- 録画中、窓は映像に映さない（OS ごとの方法は `platform/` の文書）。
+
+### 2.7 その他
+
+- ボタンはアイコンで描く（図形。文字は使わない）。
+- すべての文言は日本語。ウィンドウタイトルは「Video Recoder」。
+
+---
+
+## 3. 画面レイアウト（共通）
+
+### 3.1 寸法（論理ピクセル）
+
+- 内容の領域: **292×80**。実ピクセルへの換算は、OS の DPI 倍率で行う（第 17 章）。
+- 余白: 上下 4、左右 8。
+- 上段（高さ 20）: 経過時間（左）、dB 表示（中央、幅 52、右揃え）、音量バー（右、高さ 8、角丸 4）。
+- 下段（高さ 20）: マイク選択（左）、操作ボタン（右、30×20 を 4 個、間隔 6）。
+- 最下段（高さ 13）: メッセージ（両列にまたがる、11）。
+- 行の間隔 2。
+
+### 3.2 ボタンの図形
+
+| 操作 | 図形 | 有効時の色 |
+|---|---|---|
+| 開始 | 赤い円 | アクセント色で塗る |
+| 一時停止 | 縦の 2 本線 | 通常色 |
+| 再開 | 右向きの三角 | 通常色 |
+| 停止 | 正方形 | 通常色 |
+| ミュート | マイクの図形（ミュート中は斜線） | 通常色 |
+
+- 無効時は不透明度 45%。
+- ツールチップ: 「開始」「一時停止」「再開」「停止」「ミュート」「ミュート解除」。
+
+### 3.3 色
+
+- ライトとダークの 2 テーマ。OS の設定に従う（取得方法は `platform/` の文書）。
+- 色の値は `src/ui/theme.h` に定数で置く。
+
+---
+
+## 4. 状態遷移（共通）
+
+### 4.1 状態
+
+| 状態 | 意味 |
+|---|---|
+| `IDLE` | 待機中 |
+| `RECORDING` | 録画中 |
+| `PAUSED` | 一時停止中（入力と符号化を止める。デバイスは開いたまま） |
+| `STOPPING` | 停止して mp4 を作っている |
+
+- `STOPPING` の間は、すべての操作ボタンを無効にする。
+- `STOPPING` が終わると `IDLE` に戻る。失敗時もそこで `IDLE` に戻し、エラーを表示する。
+
+### 4.2 停止のシーケンス
+
+1. 状態を `STOPPING` にし、各スレッドに停止を通知する（映像の取得、音声の取得、符号化、書き出しの順）。
+2. `state.json` を `stopping` にし、`partialPath` を書く。
+3. 空き容量を確認する（第 9 章）。足りなければ mp4 を作らず、`stopped-space` として終える。
+4. 一時ファイルを先頭から読み、mp4 に多重化する（再符号化はしない）。進み具合を 0.5 秒ごとに画面へ反映する。
+5. 成功したら `.partial` を `.mp4` に変え、一時フォルダを削除する。`state.json` は `saved` にしてから削除する。
+6. 失敗したら `.partial` を削除し、中間ファイルは残す。`state.json` は `failed`。
+
+---
+
+## 5. 構成（スレッドとデータの流れ、共通）
+
+```
+[UI スレッド]  描画、ボタン、表示の更新（60fps）
+     │ 状態の読み書き（mutex）
+     ▼
+[映像スレッド] 100ms ごとに画面を取得（OS 依存）→ 1920×1080（letterbox）に縮小 → 前フレームと比較
+     │ 変化したフレームだけ（有界キュー）
+     ▼
+[映像符号化スレッド] libx264 または HW 符号化器で H.264 にする（CAVLC、B フレームなし）
+     │ パケット（有界キュー）
+     ▼
+[書き出しスレッド] 3 分ごとの一時ファイル（seg-NNNN.bin）へ書く
+     ▲
+[音声キャプチャ] マイクとスピーカー（miniaudio のコールバック。それぞれ独立したリングバッファへ）
+     │
+[音声混合・符号化スレッド] 20ms（960 サンプル）単位で混合 → libopus で符号化 → 書き出しスレッドへ
+```
+
+- スレッド間の受け渡しは、`std::mutex` と `std::condition_variable` で守る有界キューだけで行う（停止要求は `std::atomic<bool>`）。
+- 一時停止中は、映像と音声の混合が入力を捨てる。取得そのものは止めない（再開を速くするため）。フレーム番号と音声サンプル数は、記録したものだけを数える。
+- 映像のキューが満杯のときは、そのフレームを捨てる（複製はしない）。音声は捨てない。音声のリングバッファが溢れたら録画を止め、`ERR_AUDIO_OVERFLOW` を表示する。
+
+### 5.1 時刻の基準
+
+- 映像: `frame_index`（時間基準 1/10）。記録したフレームごとに 1 増える。
+- 音声: `sample_index`（時間基準 1/48000）。記録したサンプルごとに増える。
+- 経過時間は映像の `frame_index` から求める（2.2）。
+
+---
+
+## 6. 映像（共通部分）
+
+### 6.1 取得の周期と縮小
+
+- 取得周期は 100ms。取得が 100ms を超えたときは、次の時刻に合わせて 1 回だけ取得する（遅れを取り戻すため連続で取らない）。取得そのものの方法は `platform/` の文書。
+- 取得した画面を 1920×1080 に収める。縦横比を保ち、余白は黒（Y=16、U=V=128）。
+- 縮小と色変換は libswscale で行い、出力は `yuv420p`（リミテッドレンジ）。`yuvj420p` は使わない。
+- 取得した画素の形式は、OS ごとの取得関数が BGRA（8bit × 4）で渡す。
+
+### 6.2 同一フレームの扱い
+
+- 縮小後の `yuv420p` の全プレーンを `memcmp` で前フレームと比べる。完全に一致したときだけ「同じ」とする。
+- 同じフレームは符号化しない。記録するのは「前と同じ」の印（レコード種別 `REPEAT`、データ長 0）だけ。
+- 停止時の多重化で、その時刻にスキップフレームを置く（第 8.4 章）。
+- 未決: スキップフレームの組み立ての検証（C-1）。検証で採れない場合は、同じフレームも符号化する（画質は同じ、中間データは増える）。
+
+### 6.3 符号化（H.264）
+
+| 項目 | 値 |
+|---|---|
+| エンコーダー | HW 符号化器を候補順に試し、開けたものを使う。開けなければ libx264（OS ごとの候補は `platform/` の文書） |
+| プロファイル / レベル | High / 4.0（`avc1.640028`） |
+| 参照フレーム | 1（B フレームなし。`bframes=0`） |
+| エントロピー符号化 | CAVLC（`cabac=0`。第 8.4 章の理由） |
+| GOP | 30 フレームごとに I フレーム |
+| ビットレート | 目標 3Mbps、上限 3Mbps（`bit_rate=3000000`、`rc_max_rate=3000000`、`rc_buffer_size=6000000`） |
+| 時間基準 | 1/10 |
+| SPS/PPS | 毎 GOP の先頭に入れる。mp4 の `avcC` には、グローバルヘッダとして格納する |
+| 入力の画素形式 | `yuv420p`（HW 符号化器には NV12 に変換して渡す場合がある） |
+
+- HW 符号化器を開けるかどうか、どの候補を試すかは OS ごとに異なる（`platform/` の文書）。
+- 使った符号化器の名前を、録画ごとに `state.json` に記録する（F-036）。
+- CPU 使用率の監視: 録画中 1 秒ごとに、プロセスの CPU 使用率を計測する。10% を超えたら目標フレームレートを 1 段階（10 → 8 → 5fps）下げる。下げた以降は `frame_index` の増え方を変え、その事実を `state.json` に記録する。
+- CPU 上限（F-036）は、10fps 固定（F-023）より優先する。
+
+---
+
+### 6.4 ティッカー（保存完了の表示）
+
+- 保存完了メッセージの幅が表示枠を超えるときだけ流す。収まるときは流さない。
+- 速度は 30px/秒。1 周の距離は `text_width + 3 * font_size`。文字を 2 つ並べて、切れ目なく流す。
+- 流すのは保存完了メッセージだけ。エラーは末尾を `…` で省略する。
+- 動きを減らす設定（第 17 章 `reduceMotion()`）が有効のときは流さず、先頭だけを表示する。
+
+---
+
+## 7. 画面取得（共通の枠）
+
+- 取得の関数は OS ごとに実装し、第 17 章のインターフェースで呼ぶ。
+- 取得の失敗: 最初の取得で失敗したら `ERR_CAPTURE_DENIED`（録画を始めない）。録画中に 3 秒以上連続で失敗したら `ERR_CAPTURE_FAILED` で止める。
+- 窓の除外: 録画中だけ有効にする。有効にできない OS では、その事実を開始時に判定し、`platform/` の方法で代替する。
+
+---
+
+## 8. 音声（共通部分）
+
+### 8.1 取得
+
+- 入力: 選択中のマイク（モノラル、48kHz、`f32`）。
+- スピーカー（システム音）: OS ごとの方法で取得する（`platform/` の文書）。取得できないときは、マイクだけで録画し、画面に「スピーカーの音を取得できません」と表示する（録画は止めない）。
+- 2 系統は、それぞれ独立したリングバッファ（2 秒分）に入れる。
+
+### 8.2 混合と符号化
+
+- 混合: `out = clamp(mic * 1.0 + speaker * 1.0, -1.0, 1.0)`。どちらかが不足したときは、0 で埋める。
+- ミュート: マイクの系統だけを 0 にする。スピーカーは変えない。
+- フレーム: 960 サンプル（20ms）ごとに libopus で符号化（libavcodec 経由）。
+- 目標ビットレート 128kbps、VBR 有効。
+- 録画中の音量は、混合後の音声の RMS から計算する（2.3）。
+
+### 8.3 タイムスタンプ
+
+- 音声のパケットは `sample_index`（時間基準 1/48000）を付ける。1 パケットは 960 サンプルなので、960 ずつ増える。
+- 一時停止中は、混合・符号化を行わず、`sample_index` を増やさない。
+
+### 8.4 スキップフレームの作り方
+
+- 目標: 同一フレームの時刻には、直前の参照フレームを参照する **P スライス（全マクロブロック P_Skip）** を、停止時の多重化で組み立てる。中間データには、その時刻の印だけを残す。
+- 理由:
+  - P_Skip は、動きベクトルが 0 で残差がないので、参照フレームのコピーになる。符号化器の再構成誤差が入らない。
+  - スライスは、ビット列を手で組めば作れる。毎回の符号化は不要で、CPU を使わない。
+  - CAVLC（`cabac=0`）にするのは、P_Skip のスライスを手で組めるようにするため（CABAC では、スキップの算術符号化の状態が要る）。
+- 組み立ての要件:
+  - SPS と PPS を `avcC`（extradata）から読み、`log2_max_frame_num`、`pic_order_cnt_type` と `log2_max_pic_order_cnt_lsb`、`deblocking_filter_control_present_flag`、`num_ref_idx_l0_default_active_minus1` のビット幅と値に合わせる。
+  - スライスは `slice_type = P`（5）、`num_ref_idx_active_override_flag = 0`、`slice_qp_delta = 0`、`disable_deblocking_filter_idc = 0`、`mb_skip_run = PicSizeInMbs`（1080p は 8160）。
+  - RBSP には emulation prevention byte を入れ、mp4 の長さ付き NAL（4 バイト長）として格納する。
+- 未決（C-1）: 符号化済みの参照フレームとの `frame_num` と POC の整合。
+- 採らない案: 同一フレームの時間を前のサンプルの長さに足す（stts）。ffprobe の平均フレームレートが 10 にならないため。
+
+---
+
+## 9. 空き容量（共通の判定）
+
+| 判定 | 条件 | 動作 |
+|---|---|---|
+| 録画の開始前 | 空き ≥ 6GB（userData の場所） | 足りなければ `ERR_DISK_START`。録画を始めない |
+| 録画中（10 秒ごと） | 空き < 現在の中間データ＋0.5GB | 録画を止める。mp4 は作らない。`stopped-space` |
+| 停止時 | 空き ≥ 中間データ＋0.2GB（Downloads の場所） | 足りれば mp4 を作る。足りなければ作らず、中間ファイルを残す |
+
+- 空き容量の取得は OS の API（第 17 章）。
+- 数値は既存版の仮の値を引き継ぐ。実測して決め直す（未決 C-2）。
+- 見積もり（2 時間）: 中間データ約 2.8GB、mp4 約 2.8GB、停止時のピーク約 5.6GB。
+
+---
+
+## 10. 一時ファイルと状態ファイル（共通）
+
+### 10.1 配置
+
+```
+<userData>/recording-YYYYMMDD_HHMMSS/     録画の開始時刻
+  state.json                              状態（第 10.3 章）
+  seg-0001.bin ... seg-NNNN.bin           3 分（1800 映像フレーム）ごとのセグメント
+<Downloads>/
+  screen_YYYYMMDD_HHMMSS.mp4.partial      多重化中
+  screen_YYYYMMDD_HHMMSS.mp4              完成
+```
+
+- `<userData>` と `<Downloads>` の実際の場所は OS ごとに決まる（第 17 章）。
+- 映像フレームの番号が 1800 の倍数になったら、次のセグメントを開く。
+- セグメントの先頭が I フレームとは限らない（REPEAT の省略があるため）。多重化は先頭から順に読むので、問題にならない。
+
+### 10.2 セグメントのバイナリ形式（リトルエンディアン）
+
+ファイル先頭（16 バイト）:
+
+| オフセット | 型 | 内容 |
+|---|---|---|
+| 0 | `char[4]` | `"VRSG"` |
+| 4 | `uint32` | 形式のバージョン（1） |
+| 8 | `uint32` | セグメント番号（1 から） |
+| 12 | `uint32` | 予約（0） |
+
+レコード（先頭 16 バイト ＋ データ）:
+
+| オフセット | 型 | 内容 |
+|---|---|---|
+| 0 | `uint8` | 種別（後述） |
+| 1 | `uint8` | フラグ（bit0: 映像の I フレーム） |
+| 2 | `uint16` | 予約（0） |
+| 4 | `uint32` | データ長（バイト） |
+| 8 | `int64` | タイムスタンプ（映像は frame_index、音声は sample_index） |
+| 16 | `uint8[]` | データ |
+
+種別:
+
+| 値 | 名前 | 内容 |
+|---|---|---|
+| 1 | `VIDEO` | H.264 のアクセスユニット（長さ付き NAL） |
+| 2 | `AUDIO` | Opus のパケット |
+| 3 | `REPEAT` | 同一フレームの印（データ長 0） |
+| 16 | `CONFIG` | 設定（タイムスタンプ 0）。先頭 1 バイトが種別（1 = avcC、2 = OpusHead）、続けて内容 |
+
+- `CONFIG` は録画開始時に、セグメント 1 の先頭へ書く。
+- 書き込みはレコード単位で行う。失敗は `ERR_WRITE_FAILED`。
+
+### 10.3 state.json
+
+```json
+{
+  "version": 1,
+  "state": "recording",
+  "startedAt": "2026-12-09T14:30:25",
+  "encoder": "libx264",
+  "partialPath": null,
+  "framesRecorded": 0
+}
+```
+
+- `state` の値: `recording`、`stopping`、`stopped-space`、`failed`、`saved`。
+- 書き換えは、一時ファイル（`state.json.tmp`）に書いてから置き換える（rename。Windows は MoveFileEx の置き換え）。
+- JSON パーサーは使わない。キーは上の 6 つに固定し、自前で書いて読む。
+
+---
+
+## 11. 停止時の mp4 作成（共通）
+
+- libavformat（mp4 の muxer）を使う。映像と音声のパケットはコピーし、再符号化しない。
+- 出力先: `<Downloads>/screen_<時刻>.mp4.partial`。開く前に `state.json` の `partialPath` を書く。
+- ストリーム:
+  - 映像: `codec_id = H264`、幅 1920、高さ 1080、`extradata = avcC`、時間基準 1/10。
+  - 音声: `codec_id = OPUS`、チャンネル 1、サンプルレート 48000、`extradata = OpusHead`、時間基準 1/48000。
+- パケットの `pts` と `dts` は、タイムスタンプを使う（B フレームなし、dts = pts）。
+- `REPEAT` の時刻には、第 8.4 章のスキップスライスを置く。組めないときは、そのフレームの符号化済みデータを置く（6.2 の注意）。
+- 進み具合: 書いた映像フレーム数 ÷ 録画全体のフレーム数。0.5 秒ごとに画面へ反映する。
+- 完了後に `.partial` を `.mp4` に変える（rename。Windows は置き換えを許す移動）。
+- 途中で失敗したら `.partial` を削除し、中間ファイルを残す。
+
+---
+
+## 12. 起動時の掃除（共通）
+
+- 起動後、別スレッドで `<userData>/recording-*` を調べる。UI の表示は待たせない。
+
+| state.json の状態 | 扱い |
+|---|---|
+| `recording` | 削除（異常終了） |
+| `stopping` | 削除（異常終了）。`partialPath` の `.partial` も削除する |
+| `stopped-space` | 削除 |
+| `failed` | 削除 |
+| `saved` | 削除 |
+| 読めない | 削除せず、ログに残す |
+
+- 掃除に失敗してもアプリは起動する。
+- `.partial` は `partialPath` に書かれたものだけを削除する（Downloads の他のファイルには触れない）。
+
+---
+
+## 13. エラーの分類（共通）
+
+- OS の結果コードは、`errorFromNative()`（第 17 章）で次の共通の種別に変換する。種別は `enum class RecorderError` の値（例: `RecorderError::MicDenied`）で、下の `ERR_*` 名に対応する。
+  - `ERR_MIC_DENIED`: マイクの許可がない
+  - `ERR_MIC_NOT_FOUND`: マイクが見つからない
+  - `ERR_MIC_BUSY`: マイクが使用中・読めない
+  - `ERR_CAPTURE_DENIED` / `ERR_CAPTURE_FAILED`: 画面の取得
+  - `ERR_DISK_START` / `ERR_DISK_STOPPED` / `ERR_MUX_FAILED` / `ERR_WRITE_FAILED` / `ERR_AUDIO_OVERFLOW`: 共通
+  - `ERR_OTHER`: その他（詳細を表示）
+- 文言は 2.5 の表のとおり。詳細はログ（`stderr`）に出す。
+
+---
+
+## 14. 設定値（共通）
+
+設定ファイルは持たない。次の値は `src/config.hpp` の `inline constexpr` 定数に置く。
+
+| 定数 | 値 |
+|---|---|
+| `VIDEO_WIDTH` / `VIDEO_HEIGHT` | 1920 / 1080 |
+| `VIDEO_FPS` | 10（既定。1〜30 の範囲を検査） |
+| `VIDEO_BITRATE` | 3000000 |
+| `AUDIO_RATE` / `AUDIO_CHANNELS` / `AUDIO_BITRATE` | 48000 / 1 / 128000 |
+| `OPUS_FRAME_SAMPLES` | 960 |
+| `SEGMENT_FRAMES` | 1800（3 分） |
+| `MAX_RECORDING_SECONDS` | 7200 |
+| `METER_INTERVAL_MS` | 50 |
+| `TIMER_INTERVAL_MS` | 30 |
+| `DISK_CHECK_INTERVAL_S` | 10 |
+| `DISK_START_MIN_BYTES` | 6 GB |
+| `DISK_STOP_MARGIN_BYTES` | 0.5 GB |
+| `DISK_MUX_MARGIN_BYTES` | 0.2 GB |
+| `WINDOW_WIDTH` / `WINDOW_HEIGHT` | 292 / 80（論理ピクセル） |
+
+---
+
+## 15. テスト（共通）
+
+テストは `tests/` に置き、GoogleTest で書いて CTest から実行する。
+
+| 種類 | 対象 | 方法 | OS 依存か |
+|---|---|---|---|
+| 単体 | 経過時間の書式、dB の計算、バーの割合、ファイル名、エラーの分類 | 数値の入出力を比べる | なし |
+| 単体 | セグメントの書き込み・読み込み（往復）、`state.json` | 一時フォルダで行う | なし |
+| 単体 | 同一フレームの判定（`memcmp`）、スキップスライスのビット列 | 固定のバイト列で比べる | なし |
+| 単体 | 空き容量の判定（3 つの閾値） | 空き容量を引数で与える | なし |
+| 単体 | 結果コードの変換（`errorFromNative`） | 各 OS の既知の値で確認 | あり |
+| 結合 | 短い録画（合成した画面とサイン波の音声）の多重化 | `ffprobe` で検査（15.1 章） | なし |
+| 手動 | 実機のマイク・スピーカー、窓の除外、ボタン操作 | OS ごとのチェックリスト | あり |
+
+### 15.1 成果物の検査（ffprobe）
+
+- フレームレート 10（平均）、H.264（High）、解像度 1920×1080、ビットレートの目安 3Mbps。
+- 音声トラック 1 本、Opus、48kHz、モノラル。
+- 長さが、一時停止を除いた経過時間と一致する（許容誤差 1 フレーム）。
+- 再生できる（`ffmpeg -v error -i <file> -f null -` でエラーが出ない）。
+
+### 15.2 性能の確認
+
+- 録画中の CPU 使用率を計測し、10% 以下であることを記録する。
+- 記録には、使った符号化器の名前（HW か libx264 か）と、OS の種類を含める。
+
+---
+
+## 16. ビルドと依存（共通）
+
+### 16.1 言語と方針
+
+- 言語: C++17（`-std=c++17`）。CMake 3.20 以上。
+- macOS の画面取得の層だけ **Objective-C++**（`.mm`）。それ以外のファイルはすべて C++。
+- コンパイラ: GCC 11 以上、Clang 14 以上、MSVC 19.30 以上（Visual Studio 2022）。macOS は Apple Clang（Xcode 14 以上）。
+- 警告: `-Wall -Wextra -Wpedantic -Werror`（MSVC は `/W4 /WX`）。
+- 例外: OS 層の境界を越えて例外を投げない。失敗は `Result` の列挙値、または `std::error_code` で返す。
+- 資源: RAII で管理する。FFmpeg の `AVFormatContext`、`AVCodecContext`、`AVFrame`、`AVPacket` などは、独自の削除子を持つ `std::unique_ptr` で包む。`FILE` は使わず、`std::ofstream` を使う。
+- スレッド: `std::thread`、`std::mutex`、`std::condition_variable`、`std::atomic`。
+- 名前空間: 共通は `vr`、OS 層は `vr::platform`。ヘッダで `using namespace` を使わない。
+- C のライブラリ（FFmpeg、miniaudio、raylib、raygui、X11、Win32）は、C++ から直接 include して使う。raygui の実装は 1 つの `.cpp` だけに置き、`extern "C"` で囲む。
+- OS の選択: CMake が `src/platform/<os>/` の対応するファイルだけをビルドする（`if(WIN32)` / `if(APPLE)` / `if(UNIX AND NOT APPLE)`）。
+
+### 16.2 依存ライブラリ
+
+| 役割 | ライブラリ | 取得 | 備考 |
+|---|---|---|---|
+| UI と描画 | raylib 5.5 | FetchContent | 3 OS 対応 |
+| UI の部品 | raygui 4.0 | `third_party/`（単一ヘッダ） | ボタン状態の管理のみ |
+| 音声の取得 | miniaudio 0.11 | `third_party/`（単一ヘッダ） | `MINIAUDIO_IMPLEMENTATION` は 1 つの `.cpp` だけ |
+| 符号化と mp4 | FFmpeg（libavcodec、libavformat、libavutil、libswscale） | OS ごとに導入（16.4 章） | libx264、libopus を有効にしてビルドされたもの |
+| 日本語フォント | Noto Sans JP（SIL OFL 1.1） | `third_party/fonts/`、`bin2c` で埋め込み | ライセンス文を同梱 |
+| テスト | GoogleTest 1.15 | FetchContent（テストのみ） | CTest から実行する |
+
+- FFmpeg に `libx264` と `libopus` が含まれることを、CMake の検査で確かめる（無ければ設定時にエラー）。
+
+### 16.3 ディレクトリ構成
+
+```
+.
+├── CMakeLists.txt
+├── src/
+│   ├── main.cpp            起動、メインループ
+│   ├── config.hpp          定数（第 14 章。inline constexpr）
+│   ├── app/                状態遷移、エラーの分類と文言（共通）
+│   ├── ui/                 レイアウト、ボタン、メーター、ティッカー、theme.hpp（共通）
+│   ├── video/              縮小、同一フレーム判定、符号化（共通）
+│   ├── audio/              混合、RMS、ミュート、Opus（共通）
+│   ├── record/             セグメント、スキップスライス、多重化（共通）
+│   ├── storage/            state.json、起動時の掃除、ファイル名（共通）
+│   └── platform/
+│       ├── platform.hpp    インターフェース（第 17 章。共通。Objective-C 型を含まない）
+│       ├── linux/          Linux の実装（*.cpp）
+│       ├── windows/        Windows の実装（*.cpp）
+│       └── macos/          macOS の実装（*.cpp と、Apple API を使う *.mm）
+├── third_party/
+└── tests/                  GoogleTest による単体テストと結合テスト
+```
+
+### 16.4 FFmpeg の導入
+
+| OS | 方法（案） |
+|---|---|
+| Linux | システムのパッケージ（開発用ヘッダを含むもの） |
+| Windows | vcpkg（`ffmpeg[x264,opus]`） |
+| macOS | 保留（macos.md） |
+
+---
+
+## 17. プラットフォーム インターフェース（共通の契約）
+
+OS 依存の処理は、`src/platform/platform.hpp` の抽象クラスと関数だけを通して呼ぶ。実装は `src/platform/<os>/` に置き、CMake が 1 つだけビルドする。共通層は、どの OS の実装かを知らない。ヘッダに Objective-C の型は出さない（macOS の `.mm` は実装の中に閉じる）。
+
+```cpp
+namespace vr::platform {
+
+enum class Result { Ok, Unsupported, NotFound, Denied, Failed };
+
+struct DisplayInfo { int widthPx; int heightPx; double dpiScale; };
+
+// 1. 画面取得
+class ScreenCapture {
+public:
+    virtual ~ScreenCapture() = default;
+    virtual Result open(DisplayInfo& out) = 0;                 // プライマリ画面
+    virtual Result grab(std::uint8_t* bgra, std::size_t bytes,  // BGRA、8bit × 4（C++17 のため span は使わない）
+                        int widthPx, int heightPx) = 0;
+    virtual Result setWindowExcluded(bool excluded) = 0;       // 未対応なら Unsupported
+};
+std::unique_ptr<ScreenCapture> createScreenCapture();
+
+// 2. 音声デバイス
+struct InputDevice { std::string id; std::string name; };
+std::vector<InputDevice> listInputDevices();                   // 失敗時は空（理由はログ）
+
+// スピーカー（システム音）の取得先。miniaudio への渡し方を OS ごとに決める。
+struct LoopbackTarget {
+    std::string deviceId;      // 再生デバイス（Windows）または モニター入力（Linux）の ID
+    bool useLoopbackApi;       // true: WASAPI ループバック、false: 通常の入力として開く
+};
+Result findLoopbackTarget(LoopbackTarget& out);
+
+// 3. 保存先とファイル操作
+Result userDataDir(std::filesystem::path& out);
+Result downloadsDir(std::filesystem::path& out);               // 無ければ作る
+void renameReplace(const std::filesystem::path& from,
+                   const std::filesystem::path& to,
+                   std::error_code& ec);
+Result freeBytes(const std::filesystem::path& p, std::uint64_t& out);
+
+// 4. 表示
+double dpiScale();
+bool prefersLightTheme();
+bool reduceMotion();
+
+// 5. エラーと HW 符号化
+RecorderError errorFromNative(int nativeCode);                 // 第 13 章の種別へ変換
+std::vector<std::string> hwEncoderCandidates();                // 優先順。空なら libx264 のみ
+
+}  // namespace vr::platform
+```
+
+- 戻り値は `Result` か `std::error_code`。例外は使わない。
+- `RecorderError` は共通層の `enum class`（第 13 章）。
+- 文字列のパスは `std::filesystem::path` で受け渡す。Windows の UTF-16 への変換は Windows 層の中で行う。
+
+---
+
+## 18. 未決事項（共通）
+
+OS ごとの未決事項は各 `platform/` の文書にある。ここでは共通の未決だけを書く。
+
+| 番号 | 事項 | 確認の方法 |
+|---|---|---|
+| C-1 | スキップスライスの `frame_num` と POC の整合（8.4 章） | 組んだスライスを `ffprobe -show_frames` と再生で確認。整合しなければ、同一フレームも符号化する |
+| C-2 | 空き容量の閾値（6GB、0.5GB、0.2GB） | 実測して決め直す |
+| C-3 | 映像の画質（3Mbps で 1080p の文字が読めるか） | 実機の録画を確認する |
+| C-4 | 停止時の多重化の時間 | 計測する |
+| C-5 | Opus を mp4 に入れた場合の再生互換（古い再生ソフト） | 実機の再生ソフトで確認 |
+| C-6 | HW 符号化器が開けても、実際に使われたかは分からない | 開けた符号化器の名前を記録し、CPU 使用率で補助的に判定する |
+
+---
+
+## 19. 既存版からの変更点（要約）
+
+| 項目 | 既存版（JavaScript） | C++ 版（共通） |
+|---|---|---|
+| 言語・UI | JavaScript、React、Electron | C++17（macOS の画面取得のみ Objective-C++）、raylib（3 OS 共通） |
+| 画面取得 | `getDisplayMedia` | OS ごと（platform/） |
+| 映像の符号化 | WebCodecs `VideoEncoder` | FFmpeg の HW 符号化器（候補順）、なければ libx264 |
+| 音声の取得 | Web Audio（AudioWorklet） | miniaudio（コールバック） |
+| 音声の符号化 | WebCodecs `AudioEncoder`（Opus） | libopus（libavcodec 経由） |
+| mp4 の作成 | 独自の多重化 | libavformat（mp4） |
+| 保存 | メインプロセスがファイルへ直接書く | プロセス内で直接書く |
+| 窓の除外 | `setContentProtection` | OS ごと（platform/） |
+| スキップフレーム | 符号化器で作る | 停止時に組み立てる（C-1） |
+| 権限 | Electron のポリシー | OS ごと（platform/）。macOS は別途必要 |
+| テスト | pytest | GoogleTest（CTest から実行）と OS ごとの手動確認 |
