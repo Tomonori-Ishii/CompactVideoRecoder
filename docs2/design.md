@@ -501,7 +501,7 @@
 - コンパイラ: GCC 11 以上、Clang 14 以上、MSVC 19.30 以上（Visual Studio 2022）。macOS は Apple Clang（Xcode 14 以上）。
 - 警告: `-Wall -Wextra -Wpedantic -Werror`（MSVC は `/W4 /WX`）。
 - 例外: OS 層の境界を越えて例外を投げない。失敗は `Result` の列挙値、または `std::error_code` で返す。
-- 資源: RAII で管理する。FFmpeg の `AVFormatContext`、`AVCodecContext`、`AVFrame`、`AVPacket` などは、独自の削除子を持つ `std::unique_ptr` で包む。`FILE` は使わず、`std::ofstream` を使う。
+- 資源: RAII で管理する。FFmpeg の `AVFormatContext`、`AVCodecContext`、`AVFrame`、`AVPacket` などは、独自の削除子を持つ `std::unique_ptr` で包む。`FILE` は、ファイルの書き出しには使わず、`std::ofstream` を使う。例外として、OS 層で外部コマンドの出力を読む処理（Linux の `pactl`）に限り `popen` と `FILE*` を使う。
 - スレッド: `std::thread`、`std::mutex`、`std::condition_variable`、`std::atomic`。
 - 名前空間: 共通は `vr`、OS 層は `vr::platform`。ヘッダで `using namespace` を使わない。
 - 画面とログに出す文字列は、`src/strings.hpp`（`vr::text`）に集約する。ほかのファイルに直接書かない。画面の文字は英数字だけにする（フォントは ASCII と … の範囲）。
