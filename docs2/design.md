@@ -508,7 +508,7 @@
 | UI の部品 | raygui 4.0 | `third_party/`（単一ヘッダ） | ボタン状態の管理のみ |
 | 音声の取得 | miniaudio 0.11 | `third_party/`（単一ヘッダ） | `MINIAUDIO_IMPLEMENTATION` は 1 つの `.cpp` だけ |
 | 符号化と mp4 | FFmpeg（libavcodec、libavformat、libavutil、libswscale） | OS ごとに導入（16.4 章） | libx264、libopus を有効にしてビルドされたもの |
-| 表示フォント | Lato Regular のサブセット（英数字、SIL OFL 1.1） | `third_party/fonts/`（ライセンス文を同梱）。配布時は `bin2c` で埋め込み | 日本語の表示はしない |
+| 表示フォント | Lato Regular のサブセット（英数字、SIL OFL 1.1） | `third_party/fonts/`（ライセンス文を同梱）。ビルド時に `cmake/bin2c.cmake` で配列に変換し、実行ファイルに埋め込む | 日本語の表示はしない |
 | テスト | GoogleTest 1.15 | FetchContent（テストのみ） | CTest から実行する |
 
 - FFmpeg に `libx264` と `libopus` が含まれることを、CMake の検査で確かめる（無ければ設定時にエラー）。

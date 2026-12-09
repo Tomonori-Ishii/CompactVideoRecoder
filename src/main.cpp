@@ -13,6 +13,7 @@
 
 #include "app/errors.hpp"
 #include "strings.hpp"
+#include "ui/font_data.hpp"
 #include "app/recorder.hpp"
 #include "app/state_machine.hpp"
 #include "config.hpp"
@@ -24,12 +25,7 @@
 
 namespace {
 
-// 表示用のフォント（Lato、SIL OFL 1.1。英数字のサブセット）。
-// 配布時は埋め込み（bin2c）に置き換える。ビルド時に VR_FONT_PATH で場所を渡す。
-#ifndef VR_FONT_PATH
-#define VR_FONT_PATH "third_party/fonts/VideoRecoderLatin-Regular.ttf"
-#endif
-constexpr const char* kFontPath = VR_FONT_PATH;
+// 表示用のフォント（Lato、SIL OFL 1.1。英数字のサブセット）。実行ファイルに埋め込んでいる。
 constexpr float kFontBaseSize = 14.0f;   // 14px。UI の文字サイズと合わせる
 
 Font loadUiFont() {
@@ -37,8 +33,9 @@ Font loadUiFont() {
     std::vector<int> cps;
     for (int c = 32; c < 127; ++c) cps.push_back(c);
     cps.push_back(0x2026);
-    Font f = LoadFontEx(kFontPath, static_cast<int>(kFontBaseSize), cps.data(), static_cast<int>(cps.size()));
-    if (f.texture.id == 0) return GetFontDefault();   // 見つからないときは既定のフォント
+    Font f = LoadFontFromMemory(".ttf", vr::ui::kUiFontData, static_cast<int>(vr::ui::kUiFontDataSize),
+                                static_cast<int>(kFontBaseSize), cps.data(), static_cast<int>(cps.size()));
+    if (f.texture.id == 0) return GetFontDefault();   // 読めないときは既定のフォント
     SetTextureFilter(f.texture, TEXTURE_FILTER_BILINEAR);
     return f;
 }

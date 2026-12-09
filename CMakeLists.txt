@@ -97,9 +97,19 @@ if(TARGET vr_app)
   target_link_libraries(vr_ui PUBLIC vr_core raylib)
   target_compile_options(vr_ui PRIVATE -Wall -Wextra -Wpedantic -Werror)
 
-  add_executable(VideoRecoder src/main.cpp)
-  target_compile_definitions(VideoRecoder PRIVATE
-    VR_FONT_PATH="${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/VideoRecoderLatin-Regular.ttf")
+  # 表示フォントを、実行ファイルに埋め込む（生成した .cpp を一緒にコンパイルする）
+  set(UI_FONT_FILE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/VideoRecoderLatin-Regular.ttf")
+  set(UI_FONT_CPP "${CMAKE_CURRENT_BINARY_DIR}/generated/ui_font_data.cpp")
+  add_custom_command(
+    OUTPUT "${UI_FONT_CPP}"
+    COMMAND ${CMAKE_COMMAND} -DIN=${UI_FONT_FILE} -DOUT=${UI_FONT_CPP}
+            -DNAME=kUiFontData -DSIZE_NAME=kUiFontDataSize
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/bin2c.cmake"
+    DEPENDS "${UI_FONT_FILE}" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/bin2c.cmake"
+    COMMENT "表示フォントを C++ の配列に変換"
+    VERBATIM)
+
+  add_executable(VideoRecoder src/main.cpp "${UI_FONT_CPP}")
   target_link_libraries(VideoRecoder PRIVATE vr_app vr_ui raylib)
   target_compile_options(VideoRecoder PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()

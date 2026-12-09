@@ -29,7 +29,7 @@
 | 最長 2 時間 | 停止する | 映像スレッドで停止要求を出す | 停止後の処理は通常どおり |
 | 進み具合 | 0.5 秒ごとに画面へ反映 | 0.5 秒ごとに `muxProgress()` の値を画面へ反映する | 実装済み |
 | 音量 | 50ms（2400 サンプル）ごとの RMS | 20ms（960 サンプル）ごとの RMS を、画面の更新ごとに表示する | 周期が違う（UI の見た目は同じ） |
-| フォント | 英数字の TTF（Lato Regular のサブセット、ASCII と …）。`third_party/fonts/VideoRecoderLatin-Regular.ttf`（OFL 1.1。ライセンス文は `LICENSE-Lato.txt`）をビルド時のパスで読む | 埋め込みは配布時に行う。日本語のフォントは削除（2026-12-10） |
+| フォント | 英数字の TTF（Lato Regular のサブセット、ASCII と …）。`third_party/fonts/VideoRecoderLatin-Regular.ttf`（OFL 1.1。ライセンス文は `LICENSE-Lato.txt`）を、ビルド時に `cmake/bin2c.cmake` で C++ の配列に変換して実行ファイルに埋め込む（`LoadFontFromMemory`）。生成物は `build/generated/`。埋め込みの確認: 別の場所へコピーした実行ファイルで、表示を画面で確認（2026-12-10） |
 | 文字の大きさ | 設計では指定なし | 全て 14px（`kFontSize`）。読み込みも 14px（`kFontBaseSize`） | 見え方は未確認（下の「未確認」を参照） |
 | マイク選択 | 一覧から選ぶ（クリックで次へ回す） | マイク名をクリックすると次の入力へ回る | 一覧のプルダウンは出さない。現状のまま（決定: 2026-12-10） |
 | raygui | ボタン状態の管理に使う | 使わない（ボタンは描画とヒットテストで実装） | 必要になれば入れる |
