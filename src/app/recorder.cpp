@@ -104,6 +104,7 @@ void Recorder::Impl::videoLoop() {
     video::ParamSets ps;
     const bool omitDuplicates = video::parseAvcC(h264->extradata(), ps);
     RepeatDetector repeats;
+    std::int64_t lastKeyTick = -config::kIdrIntervalTicks;   // 直前の I フレームの時刻（最初のフレームは必ず I）
 
     std::int64_t tick = 0;                    // 次のフレームの時刻（config::kTickRate の単位）
     std::uint64_t frameCount = 0;             // 符号化したフレームの数
@@ -174,8 +175,11 @@ void Recorder::Impl::videoLoop() {
             stopRequested = true;
             break;
         }
-        // 前の時刻と同じ画面は符号化せず、印（REPEAT）だけを残す。多重化のときにスキップスライスを組む（設計 8.4 章）
-        if (omitDuplicates && repeats.isRepeat(yuv)) {
+        // 前の時刻と同じ画面は符号化せず、印（REPEAT）だけを残す。多重化のときにスキップスライスを組む（設計 8.4 章）。
+        // ただし、前の I フレームから 3 秒以上たったら、同じ画面でも I フレームを作る（途中からの再生と、シークのため）
+        const bool keyDue = tick - lastKeyTick >= config::kIdrIntervalTicks;
+        const bool same = omitDuplicates && repeats.isRepeat(yuv);
+        if (same && !keyDue) {
             Record rec;
             rec.type = RecordType::Repeat;
             rec.timestamp = tick;
@@ -186,12 +190,13 @@ void Recorder::Impl::videoLoop() {
             }
         } else {
             packets.clear();
-            if (!h264->encode(yuv.data(), tick, packets)) {
+            if (!h264->encode(yuv.data(), tick, packets, keyDue)) {
                 stopCause = 3;
                 stopRequested = true;
                 break;
             }
             for (auto& p : packets) {
+                if (p.keyframe) lastKeyTick = p.pts;
                 Record rec;
                 rec.type = RecordType::Video;
                 rec.flags = p.keyframe ? kFlagKeyframe : 0;

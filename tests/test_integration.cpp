@@ -335,3 +335,27 @@ TEST_CASE("結合: 同一フレームの印を多重化すると、スキップ�
     fs::remove_all(base, ec);
 #endif
 }
+
+TEST_CASE("符号化: 指定したフレームは I フレーム（IDR）になる（設計 6.3 章）") {
+    std::string err;
+    auto h264 = vr::video::H264Encoder::open(vr::config::kVideoWidth, vr::config::kVideoHeight,
+                                             vr::config::kVideoFps, vr::config::kVideoBitrate, err);
+    CHECK(h264 != nullptr);
+    if (!h264) return;
+    std::vector<std::uint8_t> yuv(static_cast<std::size_t>(vr::config::kVideoWidth) * vr::config::kVideoHeight * 3 / 2);
+    std::vector<vr::video::EncodedPacket> packets;
+    // 画面は同じ。12 番目（時刻 48）だけ I フレームを要求する
+    for (int f = 0; f < 15; ++f) {
+        makeFrame(yuv, 0);
+        CHECK(h264->encode(yuv.data(), f * (vr::config::kTickRate / vr::config::kVideoFps), packets, f == 12));
+    }
+    CHECK(h264->flush(packets));
+    bool requestedKey = false;
+    bool beforeKey = false;
+    for (const auto& p : packets) {
+        if (p.pts == 12 * (vr::config::kTickRate / vr::config::kVideoFps)) requestedKey = p.keyframe;
+        if (p.pts == 11 * (vr::config::kTickRate / vr::config::kVideoFps)) beforeKey = p.keyframe;
+    }
+    CHECK(requestedKey);
+    CHECK(!beforeKey);
+}

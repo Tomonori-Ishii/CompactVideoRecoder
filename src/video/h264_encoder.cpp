@@ -128,7 +128,8 @@ std::unique_ptr<H264Encoder> H264Encoder::open(int width, int height, int fps, s
     return std::unique_ptr<H264Encoder>(new H264Encoder(std::move(impl)));
 }
 
-bool H264Encoder::encode(const std::uint8_t* yuv, std::int64_t pts, std::vector<EncodedPacket>& out) {
+bool H264Encoder::encode(const std::uint8_t* yuv, std::int64_t pts, std::vector<EncodedPacket>& out,
+                         bool forceKeyframe) {
     Impl& m = *impl_;
     if (av_frame_make_writable(m.frame.get()) < 0) return false;
     const int w = m.width;
@@ -148,6 +149,7 @@ bool H264Encoder::encode(const std::uint8_t* yuv, std::int64_t pts, std::vector<
                     vSrc + static_cast<std::size_t>(y) * (w / 2), static_cast<std::size_t>(w / 2));
     }
     m.frame->pts = pts;
+    m.frame->pict_type = forceKeyframe ? AV_PICTURE_TYPE_I : AV_PICTURE_TYPE_NONE;
     if (avcodec_send_frame(m.ctx.get(), m.frame.get()) < 0) return false;
     m.drain(out);
     return true;

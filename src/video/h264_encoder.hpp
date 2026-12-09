@@ -28,7 +28,9 @@ public:
     H264Encoder& operator=(const H264Encoder&) = delete;
 
     // yuv420p の 1 フレーム（幅 × 高さ × 3/2 バイト）を符号化する。
-    bool encode(const std::uint8_t* yuv, std::int64_t pts, std::vector<EncodedPacket>& out);
+    // forceKeyframe のとき、このフレームを I フレーム（IDR）にする。
+    bool encode(const std::uint8_t* yuv, std::int64_t pts, std::vector<EncodedPacket>& out,
+                bool forceKeyframe = false);
     // 残りを出す。
     bool flush(std::vector<EncodedPacket>& out);
 
