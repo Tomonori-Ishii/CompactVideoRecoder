@@ -1,0 +1,1190 @@
+{
+  "project": "VideoRecoder (C)",
+  "description": "画面・音声録画ツールの C++ 版の機能一覧（macOS の画面取得のみ Objective-C++）。機能 ID は既存版（JavaScript）の F-XXX を引き継ぐ。対象 OS ごとに検証状況を分けて持つ。",
+  "generatedAt": "2026-12-09",
+  "design": {
+    "common": "design.md",
+    "platform": [
+      "platform/linux.md",
+      "platform/windows.md",
+      "platform/macos.md"
+    ]
+  },
+  "target": {
+    "language": "C++17（macOS の画面取得の層のみ Objective-C++）",
+    "build": "CMake 3.20+",
+    "ui": "raylib 5.5 (all OS)",
+    "audioCapture": "miniaudio 0.11",
+    "encoding": "FFmpeg (libavcodec, libavformat, libswscale) with libx264 and libopus",
+    "targetOS": {
+      "linux": {
+        "status": "target",
+        "scope": "X11 のみ（Wayland は対象外）",
+        "doc": "platform/linux.md"
+      },
+      "windows": {
+        "status": "target",
+        "scope": "Windows 10 2004 以降",
+        "doc": "platform/windows.md"
+      },
+      "macos": {
+        "status": "pending-decision",
+        "scope": "H-6（Apple Developer Program 未加入）のため、配布は加入後。言語は H-1、最低バージョンは H-2（macOS 13 以上）、配布は H-3（.app）、FFmpeg は H-5（LGPL 構成）で決定",
+        "doc": "platform/macos.md"
+      }
+    },
+    "window": {
+      "widthPx": 234,
+      "heightPx": 80,
+      "resizable": false,
+      "logicalPixels": true
+    },
+    "screenRecording": {
+      "video": {
+        "codec": "H.264 (High 4.0, CAVLC, no B-frames)",
+        "container": "mp4",
+        "fps": 10,
+        "frameRateMode": "CFR",
+        "resolution": "1920x1080",
+        "pixelFormat": "yuv420p",
+        "bitrateMbps": "3 (target, max 3)",
+        "encoder": {
+          "preferred": "OS ごと（platform/*.md）",
+          "fallback": "libx264 (software, during recording)"
+        },
+        "sameFrame": "REPEAT marker in recording; P_Skip slice assembled at mux"
+      },
+      "audio": {
+        "channels": "mono",
+        "sampleRateHz": 48000,
+        "codec": "Opus",
+        "bitrateKbps": 128,
+        "frameSamples": 960,
+        "sources": [
+          "microphone",
+          "speaker (OS ごと: Windows WASAPI loopback, Linux monitor, macOS pending)"
+        ]
+      },
+      "limits": {
+        "maxDurationHours": 2,
+        "segmentMinutes": 3,
+        "segmentTicks": 7200
+      },
+      "screen": "primary (fixed)",
+      "capture": "OS ごと（platform/*.md）",
+      "windowExclusion": "OS ごと（platform/*.md）",
+      "diskCheck": {
+        "startMinFreeGB": 6,
+        "recordingStopRule": "free < intermediateGB + 0.5",
+        "recordingIntervalSec": 10,
+        "stopMuxRule": "free >= intermediateGB + 0.2",
+        "status": "provisional",
+        "shortageStop": "no mux (system stability first)"
+      },
+      "cleanup": {
+        "startup": true,
+        "states": [
+          "recording",
+          "stopping",
+          "stopped-space",
+          "failed",
+          "saved"
+        ],
+        "unknownState": "keep and log"
+      },
+      "playability": "viewable only when stop-time mux succeeds; partial mp4 (.partial) is deleted on failure or abnormal exit"
+    },
+    "tests": "簡易ハーネス tests/harness.hpp (run via CTest)"
+  },
+  "verificationMethods": {
+    "unit": "簡易ハーネスによる単体テスト (common: time format, dB, file name, error mapping, segment round-trip, state file, disk threshold, RepeatDetector (memcmp), pacing; per OS: native error conversion)",
+    "integration": "Synthetic screen and sine-wave audio recorded, muxed, then checked with ffprobe (per OS)",
+    "manual": "Real microphone, speaker loopback, window exclusion, button operation (checklist per OS)",
+    "performance": "CPU usage during recording measured and recorded (10% target, per OS)"
+  },
+  "features": [
+    {
+      "id": "F-001",
+      "title": "録音を開始する",
+      "priority": "must",
+      "status": "implemented",
+      "acceptance": "開始で映像と音声の録画が始まる。録画中は経過時間が進み、開始ボタンは無効、一時停止と停止は有効になる。開始処理中や録画中の再入では二重に始まらない。",
+      "design": "design.md 第4章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ]
+    },
+    {
+      "id": "F-002",
+      "title": "一時停止する",
+      "priority": "must",
+      "status": "implemented",
+      "acceptance": "録画中の一時停止で映像と音声の記録を止める。経過時間は進まず、音量は 0% と -60.0 dB に戻る。ボタンは再開の表示になる。",
+      "design": "design.md 第4章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ]
+    },
+    {
+      "id": "F-003",
+      "title": "再開する",
+      "priority": "must",
+      "status": "implemented",
+      "acceptance": "一時停止からの再開で、同じ mp4 に続けて記録する。経過時間は一時停止の前の値から続けて進む。",
+      "design": "design.md 第4章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ]
+    },
+    {
+      "id": "F-007",
+      "title": "経過時間を 100ms 単位で表示する",
+      "priority": "must",
+      "status": "implemented",
+      "acceptance": "形式は h:mm:ss.t（t は 100ms の 1 桁、切り捨て）。例: 0:00:00.0、0:01:02.7。表示は描画のたびに更新し、一時停止中は値が変わらない。値は記録した映像の長さ（tick。1 tick は 1/40 秒）から求める。fps が変わっても正しい。",
+      "design": "design.md 第2.2章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ]
+    },
+    {
+      "id": "F-008",
+      "title": "音量をバーと dB で表示する",
+      "priority": "must",
+      "status": "implemented",
+      "acceptance": "録画中は混合した音声の音量を表示する。dB は -60.0 から 0.0 の範囲で小数点以下 1 桁。バーは (dB + 60) / 60 × 100 を 0〜100 に収めた値。描画のたびに更新する。バーは灰色 1 色。",
+      "design": "design.md 第2.3章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ]
+    },
+    {
+      "id": "F-009",
+      "title": "一時停止中は音量を 0 にする",
+      "priority": "must",
+      "status": "implemented",
+      "acceptance": "一時停止に入ると、音量バーが 0%、dB が -60.0 dB に戻る。",
+      "design": "design.md 第2.3章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ]
+    },
+    {
+      "id": "F-010",
+      "title": "マイクを選択する",
+      "priority": "must",
+      "status": "implemented",
+      "acceptance": "利用できる入力デバイスを列挙する。マイク名をクリックすると次の入力へ回る（一覧のプルダウンは出さない。決定: 2026-12-10）。録画中と一時停止中は選択を変えられない。ただし、マイクが切断中は別のマイクを選べる。デバイスの接続・切断で一覧を更新する（約 1 秒ごとの列挙）。",
+      "design": "design.md 第2.4章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ]
+    },
+    {
+      "id": "F-011",
+      "title": "起動時に入力デバイスを列挙する",
+      "priority": "should",
+      "status": "implemented",
+      "acceptance": "起動時に入力デバイスを列挙し、デバイス名を表示する。名前がないものは「マイク N」（N は 1 から）と表示する。",
+      "design": "design.md 第2.4章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "platformNotes": {
+        "linux": "PulseAudio/PipeWire の入力一覧",
+        "windows": "WASAPI の入力一覧",
+        "macos": "pending-decision"
+      }
+    },
+    {
+      "id": "F-012",
+      "title": "エラーを画面に表示する",
+      "priority": "must",
+      "status": "implemented",
+      "acceptance": "マイクの許可なし、見つからない、使用中のそれぞれで、既定の文言を 1 行で表示する。入りきらない部分は末尾を … で省略する（ツールチップは付けない。決定: 2026-12-10）。デバイスが 1 つもないときは「Microphone not found. Please connect a microphone.」を表示する。",
+      "design": "design.md 第2.5章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ]
+    },
+    {
+      "id": "F-013",
+      "title": "保存完了を画面に表示する",
+      "priority": "should",
+      "status": "implemented",
+      "acceptance": "保存中は「Saving... NN%」、完了後は「Saved: <絶対パス>」を表示する。絶対パスが幅に収まらないときは流す（F-038、ティッカー）。収まるときは流さない。録画中と一時停止中はメッセージを出さない（エラーを除く）。",
+      "design": "design.md 第2.5章・第6.4章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ]
+    },
+    {
+      "id": "F-014",
+      "title": "操作ボタンをアイコンで表示する",
+      "priority": "must",
+      "status": "implemented",
+      "acceptance": "開始は赤い円、一時停止は縦の 2 本線、再開は右向きの三角、停止は正方形、ミュートはマイクの図形（ミュート中は斜線）。各ボタンは 30×20px。各ボタンにツールチップを付ける。",
+      "design": "design.md 第3.2章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "platformNotes": {
+        "windows": "DPI 倍率を掛けて実寸で描く（W-6）",
+        "linux": "DPI 1.0（論理 96 DPI 前提）",
+        "macos": "pending-decision (Retina)"
+      }
+    },
+    {
+      "id": "F-015",
+      "title": "動作状態のラベルを表示しない",
+      "priority": "must",
+      "status": "implemented",
+      "acceptance": "「待機中」「録音中」「一時停止中」の文字は表示しない。状態はボタンの有効・無効と経過時間の動きで示す。",
+      "design": "design.md 第1章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ]
+    },
+    {
+      "id": "F-016",
+      "title": "ウィンドウを固定サイズにする",
+      "priority": "must",
+      "status": "implemented",
+      "acceptance": "内容の領域は 234×80（論理ピクセル）。リサイズ、最大化、全画面化はできない。すべての要素が収まり、スクロールは発生しない。Windows では DPI 倍率に合わせて実寸で描く。",
+      "design": "design.md 第3.1章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "platformNotes": {
+        "windows": "論理 234×80 に DPI 倍率を掛ける",
+        "linux": "倍率を掛けない",
+        "macos": "pending-decision (points と pixels)"
+      }
+    },
+    {
+      "id": "F-017",
+      "title": "開始ボタンの連打を防ぐ",
+      "priority": "should",
+      "status": "implemented",
+      "acceptance": "開始処理の途中、または録画中に開始を押しても無視する。録画は二重に始まらない。",
+      "design": "design.md 第2.1章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ]
+    },
+    {
+      "id": "F-018",
+      "title": "英語で表示する",
+      "priority": "should",
+      "status": "implemented",
+      "acceptance": "画面の文言、ツールチップ、メッセージは英語。ウィンドウのタイトルは「Video Recoder」。表示フォントは英数字の TTF（Lato のサブセット、SIL OFL 1.1）を third_party/fonts に置き、ビルド時に実行ファイルへ埋め込む。",
+      "design": "design.md 第16章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ]
+    },
+    {
+      "id": "F-019",
+      "title": "停止処理の失敗に対応する",
+      "priority": "should",
+      "status": "implemented",
+      "acceptance": "停止処理（mp4 の作成、保存）が失敗したら、エラーを表示し、デバイスと符号化器を解放して待機中に戻る。次の録画を開始できる。",
+      "design": "design.md 第4章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ]
+    },
+    {
+      "id": "F-020",
+      "title": "一時停止・再開ボタンの連打を防ぐ",
+      "priority": "should",
+      "status": "implemented",
+      "acceptance": "一時停止・再開の処理中に同じボタンを押されても無視する。状態が食い違わない。処理後に次の操作を受け付ける。",
+      "design": "design.md 第2.1章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ]
+    },
+    {
+      "id": "F-021",
+      "title": "画面を録画する",
+      "priority": "must",
+      "status": "implemented",
+      "acceptance": "開始で映像と音声の録画が始まる。一時停止、再開、停止は映像と音声の両方に効く。停止で mp4 を Downloads に保存する。MP3 は出力しない。",
+      "design": "design.md 第5章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ]
+    },
+    {
+      "id": "F-022",
+      "title": "映像に音声を含める",
+      "priority": "must",
+      "status": "implemented",
+      "acceptance": "mp4 に音声トラックが 1 本あり、マイクの音とスピーカーの音の両方を含む。音声は Opus、48kHz、モノラル、128kbps。スピーカーの取得ができないときは、マイクだけで録画し、画面に通知する。",
+      "design": "design.md 第8章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "platformNotes": {
+        "linux": "PulseAudio/PipeWire のモニター入力。既定の出力先を開始時に決める（O-4）",
+        "windows": "WASAPI ループバック（W-3）",
+        "macos": "ScreenCaptureKit の音声（macOS 13 以上）"
+      }
+    },
+    {
+      "id": "F-023",
+      "title": "映像を 10fps の CFR にする",
+      "priority": "must",
+      "status": "implemented",
+      "acceptance": "ffprobe で平均フレームレートが 10 と判定される。撮影が間に合わないフレームは落とし、複製や補間はしない。ただし CPU 上限（F-036）を超えそうなときは、フレームレートを下げてよい。",
+      "design": "design.md 第6章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ]
+    },
+    {
+      "id": "F-024",
+      "title": "映像の形式を H.264 の mp4 にする",
+      "priority": "must",
+      "status": "implemented",
+      "acceptance": "ffprobe でコーデック H.264（High 4.0）、解像度 1920×1080、ピクセル形式 yuv420p、ビットレートの目安 3Mbps。画面の縦横比が 16:9 でないときは、縦横比を保って収め、余白は黒にする。符号化は録画中に行い、停止時に再符号化しない。",
+      "design": "design.md 第6.3章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ]
+    },
+    {
+      "id": "F-025",
+      "title": "マウスカーソルを映像に含めない",
+      "priority": "must",
+      "status": "implemented",
+      "acceptance": "録画した映像にマウスカーソルが映らない（Windows は CAPTUREBLT を使わない、X11 は XGetImage 相当で取る）。",
+      "design": "design.md 第6.1章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "platformNotes": {
+        "linux": "XShmGetImage / XGetImage はカーソルを含まない",
+        "windows": "BitBlt で CAPTUREBLT を付けない",
+        "macos": "pending-decision"
+      }
+    },
+    {
+      "id": "F-026",
+      "title": "一時停止中の映像と音声を記録しない",
+      "priority": "must",
+      "status": "implemented",
+      "acceptance": "一時停止の間は映像と音声を記録しない。再開すると停止していた時間を除いて続けて記録する。mp4 の長さが、一時停止を除いた経過時間と一致する（許容誤差 1 フレーム）。",
+      "design": "design.md 第5章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ]
+    },
+    {
+      "id": "F-027",
+      "title": "録画ウィンドウを映像から除外する",
+      "priority": "must",
+      "status": "implemented",
+      "acceptance": "Windows は WDA_EXCLUDEFROMCAPTURE を録画中だけ設定し、録画した映像に窓が映らない。Linux（X11）は録画中に窓を最小化し（XIconifyWindow）、映像に窓が映らない。戻しは _NET_ACTIVE_WINDOW（タスクバーからの操作に相当）。",
+      "design": "design.md 第7章・platform/*.md 第3章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "platformNotes": {
+        "linux": "録画中だけ窓を画面外へ移す（O-3。表示の扱いは未決）",
+        "windows": "SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)（W-2 で GDI の扱いを確認）",
+        "macos": "pending-decision (sharingType または取得フィルタ)"
+      }
+    },
+    {
+      "id": "F-028",
+      "title": "プライマリ画面を録画する",
+      "priority": "must",
+      "status": "implemented",
+      "acceptance": "録画の対象はプライマリ画面の全体だけ。内部では表示 ID で保持する（画面選択 UI は作らない）。",
+      "design": "design.md 第7章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ]
+    },
+    {
+      "id": "F-029",
+      "title": "録画時間の上限を 2 時間にする",
+      "priority": "must",
+      "status": "implemented",
+      "acceptance": "録画時間が 7200 秒に達したら録画を自動で止め、ここまでの映像と音声を保存する。保存完了の表示と、上限に達したことを示すメッセージを出す。",
+      "design": "design.md 第14章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ]
+    },
+    {
+      "id": "F-030",
+      "title": "3 分単位で一時ファイルに書き出す",
+      "priority": "must",
+      "status": "implemented",
+      "acceptance": "映像の時刻が 3 分ごとに、セグメントファイル（seg-NNNN.bin）へ切り替えて書き出す。フレームごとのファイルは作らない。メモリ上の符号化データが 3 分分を超えない。保存完了後に一時フォルダを削除する。",
+      "design": "design.md 第10章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ]
+    },
+    {
+      "id": "F-031",
+      "title": "停止時に mp4 を作る",
+      "priority": "must",
+      "status": "implemented",
+      "acceptance": "停止時は一時ファイルのパケットを libavformat で mp4 に多重化する（再符号化しない）。作成は screen_<時刻>.mp4.partial に書き、完了したら .mp4 に変える。失敗したら .partial を削除し、中間ファイルは残す。",
+      "design": "design.md 第11章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ]
+    },
+    {
+      "id": "F-032",
+      "title": "映像のファイル名を付ける",
+      "priority": "must",
+      "status": "implemented",
+      "acceptance": "ファイル名は screen_YYYYMMDD_HHMMSS.mp4（録画開始時のローカル時刻）。一時停止と再開をしても変わらない。保存先は Downloads（Windows は既知フォルダの Downloads）。",
+      "design": "design.md 第10章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "platformNotes": {
+        "linux": "保存先は ~/Downloads",
+        "windows": "既知フォルダの Downloads",
+        "macos": "~/Downloads（pending-decision）"
+      }
+    },
+    {
+      "id": "F-033",
+      "title": "画面取得の失敗を検知し、エラーを表示する",
+      "priority": "must",
+      "status": "implemented",
+      "acceptance": "最初の画面取得が失敗したら「Screen recording is denied. Check the screen recording settings of the OS or the app.」を表示し、録画は始めない。録画中に 3 秒以上連続で失敗したら録画を止めてエラーを表示する。",
+      "design": "design.md 第13章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "platformNotes": {
+        "linux": "X11 では権限の要求はない。Wayland は対象外",
+        "windows": "専用の許可は不要。マイクのプライバシー設定は別",
+        "macos": "画面収録の許可が必要（pending-decision）"
+      }
+    },
+    {
+      "id": "F-034",
+      "title": "フレームレートを設定値にする",
+      "priority": "should",
+      "status": "implemented",
+      "acceptance": "フレームレートは定数で持つ（10fps。設計書 14 章の VIDEO_FPS）。設定の手段（コマンドライン、メニュー、設定ファイル）は持たない（決定: 2026-12-10）。CPU 使用率による段階的な低下は F-036 で扱う。",
+      "design": "design.md 第14章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ]
+    },
+    {
+      "id": "F-035",
+      "title": "空き容量を確認する",
+      "priority": "must",
+      "status": "implemented",
+      "acceptance": "録画の開始前に空き容量が 6GB 以上であることを確認する（足りなければ開始しない）。録画中は 10 秒ごとに確認し、空き容量が中間データの大きさ＋0.5GB を下回ったら録画を止め、mp4 は作らず中間ファイルを残す。停止時は空き容量が中間データ＋0.2GB 以上のときだけ mp4 を作る。数値は仮。",
+      "design": "design.md 第9章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ]
+    },
+    {
+      "id": "F-036",
+      "title": "符号化をハードウェアで行い、使えないときは CPU で行う",
+      "priority": "must",
+      "status": "implemented",
+      "acceptance": "第 1 版は HW 符号化を使わず、libx264 だけで符号化する（Linux の候補は空。linux.md 9 章）。使った符号化器の名前を録画ごとに state.json に記録する。CPU 使用率が 10% を超えそうなときは、フレームレートを下げる（実装済み）。HW 符号化器の候補（h264_nvenc、h264_qsv、h264_amf、h264_mf など）は後の版で追加する（未実装）。",
+      "design": "design.md 第6.3章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run",
+          "performance": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run",
+          "performance": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "platformNotes": {
+        "linux": "第 1 版は libx264 のみ（VA-API は後）",
+        "windows": "h264_nvenc、h264_qsv、h264_amf、h264_mf の順。なければ libx264",
+        "macos": "pending-decision (h264_videotoolbox)"
+      }
+    },
+    {
+      "id": "F-037",
+      "title": "同じ画面のフレームは保存しない",
+      "priority": "must",
+      "status": "implemented",
+      "acceptance": "前と同じ画面は符号化せず REPEAT の印を残し、多重化で P_Skip のスライスを組む（design.md 6.2、8.4 章）。省略したフレームは直前と同じ画像にデコードされる（結合テスト）。SPS/PPS が読めない符号化器では全フレームを符号化する。",
+      "design": "design.md 第8.4章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ]
+    },
+    {
+      "id": "F-038",
+      "title": "停止時の進み具合を表示する",
+      "priority": "must",
+      "status": "implemented",
+      "acceptance": "停止から mp4 を作るまで「保存しています… NN%」を描画のたびに更新する。割合は書いたフレーム数 ÷ 録画全体のフレーム数。完了したら保存完了の表示に変わる。",
+      "design": "design.md 第11章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ]
+    },
+    {
+      "id": "F-039",
+      "title": "空き容量不足で止めた録画の場所を案内し、次回起動時に掃除する",
+      "priority": "must",
+      "status": "implemented",
+      "acceptance": "空き容量が足りなくなって録画を止めたときは、「Disk full. Recording not saved.」を表示し、mp4 は作らない（案内のパスは出さない。決定: 2026-12-10）。次回起動時に、前回の中間フォルダを削除する（その録画は見られない）。",
+      "design": "design.md 第12章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ]
+    },
+    {
+      "id": "F-040",
+      "title": "異常終了のときは中間ファイルを自動で削除する",
+      "priority": "must",
+      "status": "implemented",
+      "acceptance": "state.json が読めるフォルダは、状態（recording、stopping、stopped-space、failed、saved）に関わらず、次回起動時に中間フォルダを削除する（partialPath が書かれていれば .partial も削除する）。state.json が読めないフォルダは削除せず、ログに残す。",
+      "design": "design.md 第12章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ]
+    },
+    {
+      "id": "F-041",
+      "title": "マイクをミュートする",
+      "priority": "should",
+      "status": "implemented",
+      "acceptance": "録画中と一時停止中にミュートボタンでマイクの音を無音にする。時間軸は保つ。スピーカーの音は変えない。録画を始めるたびに、ミュートは解除された状態で始まる。",
+      "design": "design.md 第8章",
+      "verification": {
+        "linux": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "windows": {
+          "unit": "not-run",
+          "integration": "not-run",
+          "manual": "not-run"
+        },
+        "macos": "pending-decision"
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ]
+    }
+  ],
+  "removedFromSpec": [
+    "F-004（MP3 の保存）: F-031 に統合",
+    "F-005（MP3 のエンコード）: 廃止",
+    "F-006（MP3 のファイル名）: F-032 に統合"
+  ],
+  "outOfScope": [
+    "音声の再生",
+    "保存先を選ぶダイアログ",
+    "MP3 などの映像・音声以外の形式",
+    "インストーラー、コード署名、配布パッケージ（OS ごとに後で決める）",
+    "Wayland（X11 のみ。platform/linux.md O-5）",
+    "エコーキャンセル・ノイズ抑制・自動音量調整",
+    "画面の選択 UI（内部では表示 ID で扱う）",
+    "fps の変更手段（コマンドライン、メニュー）"
+  ],
+  "pendingDecisions": [
+    {
+      "id": "H-1",
+      "title": "macOS の画面取得の言語",
+      "status": "decided",
+      "decision": "C++17 の本体に、macOS の層だけ Objective-C++（.mm）を使う"
+    },
+    {
+      "id": "H-2",
+      "title": "最低の macOS バージョン",
+      "status": "decided",
+      "decision": "macOS 13 以上（画面と音声を ScreenCaptureKit で取得し、仮想デバイスは使わない）"
+    },
+    {
+      "id": "H-3",
+      "title": "配布の形態",
+      "status": "decided",
+      "decision": ".app バンドルとして配布（Developer ID 署名、公証）"
+    },
+    {
+      "id": "H-5",
+      "title": "FFmpeg の構成とライセンス",
+      "status": "decided",
+      "decision": "LGPL 構成。x264 を同梱しない。macOS は h264_videotoolbox を使う"
+    },
+    {
+      "id": "H-6",
+      "title": "Apple Developer Program への加入",
+      "status": "pending",
+      "note": "未加入。配布（署名・公証）の前に、利用者本人の名義で加入が必要"
+    }
+  ],
+  "statusMeaning": "status は第 1 版（Linux）の実装状態。implemented: 実装済み、deferred: 第 1 版では実装しない（後の版で扱う）。Windows と macOS は未実装のため、verification の各 OS の項目で確認する。"
+}
