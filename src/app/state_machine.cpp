@@ -27,7 +27,7 @@ std::optional<RecState> nextState(RecState state, RecEvent event) {
 Enablement enablementFor(RecState state) {
     switch (state) {
         case RecState::Idle:
-            return {true, false, false, false, true};
+            return {true, false, false, true, true};
         case RecState::Recording:
             return {false, true, true, true, false};
         case RecState::Paused:
