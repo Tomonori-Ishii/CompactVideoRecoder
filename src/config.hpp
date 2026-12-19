@@ -22,6 +22,9 @@ inline constexpr int kMaxRecordingSeconds = 7200;    // 2 時間
 
 inline constexpr int kDiskCheckIntervalS = 10;
 
+// 音量表示の更新間隔（秒）。音声は 20 ms ごとに計測し、画面は 0.1 秒ごとに読む。
+inline constexpr double kMeterIntervalS = 0.1;
+
 inline constexpr std::uint64_t kGiB = 1024ull * 1024ull * 1024ull;
 inline constexpr std::uint64_t kDiskStartMinBytes = 6 * kGiB;
 inline constexpr std::uint64_t kDiskStopMarginBytes = kGiB / 2;   // 0.5 GB

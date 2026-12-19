@@ -102,10 +102,7 @@ void drawFrame(const Layout& l, const ViewModel& vm, Font font, TickerState& tic
     // 経過時間（h:mm:ss.t）
     drawText(font, formatElapsedMs(vm.elapsedMs), l.elapsed, kFontSize, p.text);
 
-    // dB 表示（幅 52、右揃え）
-    drawText(font, formatDb(vm.db), l.db, kFontSize, p.subtle, true);
-
-    // 音量バー（灰色 1 色）
+    // 音量バー（灰色 1 色。数値は表示しない）
     DrawRectangleRounded(l.meter, 0.5f, 8, p.meterBack);
     const float pct = static_cast<float>(meterPercent(vm.state == RecState::Paused ? -60.0 : vm.db));
     if (pct > 0.0f) {

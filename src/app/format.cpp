@@ -30,13 +30,6 @@ double dbFromRms(double rms) {
     return std::max(kFloorDb, 20.0 * std::log10(rms));
 }
 
-std::string formatDb(double db) {
-    const double clamped = std::clamp(db, kFloorDb, 0.0);
-    char buf[32];
-    std::snprintf(buf, sizeof buf, "%.1f dB", clamped);
-    return buf;
-}
-
 double meterPercent(double db) {
     return std::clamp((db - kFloorDb) / (-kFloorDb) * 100.0, 0.0, 100.0);
 }
