@@ -12,8 +12,7 @@ Layout layoutFor() {
 
     // 上段（高さ 20）
     l.elapsed = Rectangle{left, top, 72.0f, 20.0f};
-    l.db = Rectangle{left + 72.0f, top, 52.0f, 20.0f};
-    l.meter = Rectangle{left + 72.0f + 52.0f + 6.0f, top + 6.0f, right - (left + 72.0f + 52.0f + 6.0f), 8.0f};
+    l.meter = Rectangle{left + 72.0f + 6.0f, top + 6.0f, right - (left + 72.0f + 6.0f), 8.0f};
 
     // 下段（高さ 20）。ボタンは右寄せに 4 個（30×20、間隔 6）
     const float rowY = top + 20.0f + 2.0f;

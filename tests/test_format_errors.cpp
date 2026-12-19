@@ -18,8 +18,6 @@ TEST_CASE("dB とバーの割合（F-008、F-009）") {
     CHECK_EQ(vr::dbFromRms(0.0), -60.0);
     CHECK_EQ(vr::dbFromRms(1.0), 0.0);
     CHECK_EQ(vr::dbFromRms(1e-12), -60.0);
-    CHECK_EQ(vr::formatDb(-17.64), std::string("-17.6 dB"));
-    CHECK_EQ(vr::formatDb(-60.0), std::string("-60.0 dB"));
     CHECK_EQ(vr::meterPercent(-60.0), 0.0);
     CHECK_EQ(vr::meterPercent(0.0), 100.0);
     CHECK_EQ(vr::meterPercent(-30.0), 50.0);

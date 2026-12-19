@@ -134,7 +134,7 @@
       "title": "一時停止する",
       "priority": "must",
       "status": "implemented",
-      "acceptance": "録画中の一時停止で映像と音声の記録を止める。経過時間は進まず、音量は 0% と -60.0 dB に戻る。ボタンは再開の表示になる。",
+      "acceptance": "録画中の一時停止で映像と音声の記録を止める。経過時間は進まず、音量バーは 0% に戻る。ボタンは再開の表示になる。",
       "design": "design.md 第4章",
       "verification": {
         "linux": {
@@ -209,10 +209,10 @@
     },
     {
       "id": "F-008",
-      "title": "音量をバーと dB で表示する",
+      "title": "音量をバーで表示する",
       "priority": "must",
       "status": "implemented",
-      "acceptance": "録画中は混合した音声の音量を表示する。dB は -60.0 から 0.0 の範囲で小数点以下 1 桁。バーは (dB + 60) / 60 × 100 を 0〜100 に収めた値。描画のたびに更新する。バーは灰色 1 色。",
+      "acceptance": "録画中は混合した音声の音量をバーで表示する。バーは (dB + 60) / 60 × 100 を 0〜100 に収めた値（dB は -60.0 から 0.0 の範囲で計算し、数値は表示しない）。音量は 0.1 秒ごとに更新する。バーは灰色 1 色。",
       "design": "design.md 第2.3章",
       "verification": {
         "linux": {
@@ -238,7 +238,7 @@
       "title": "一時停止中は音量を 0 にする",
       "priority": "must",
       "status": "implemented",
-      "acceptance": "一時停止に入ると、音量バーが 0%、dB が -60.0 dB に戻る。",
+      "acceptance": "一時停止に入ると、音量バーが 0% に戻る。",
       "design": "design.md 第2.3章",
       "verification": {
         "linux": {

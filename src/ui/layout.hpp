@@ -12,7 +12,6 @@ enum class Button { Start, PauseResume, Stop, Mute, Mic };
 
 struct Layout {
     Rectangle elapsed;      // 経過時間（左上）
-    Rectangle db;           // dB 表示（上段の中央、右揃え）
     Rectangle meter;        // 音量バー（上段の右）
     Rectangle mic;          // マイク選択（下段の左）
     Rectangle buttons[4];   // 開始・一時停止/再開・停止・ミュート（下段の右）

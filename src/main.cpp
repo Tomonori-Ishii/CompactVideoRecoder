@@ -117,6 +117,8 @@ int main() {
     bool messageIsSaved = false;
     std::string lastTitle = vr::text::kAppTitle;
     double lastMicRefresh = GetTime();
+    double lastLevelAt = -1.0;   // 音量を最後に読んだ時刻（未読のときは負）
+    double shownDb = -60.0;      // 画面に出す音量（dB）
     // 窓の移動（ボタン以外を左ドラッグ）。押した時の窓の位置とカーソルの位置を覚えておき、
     // 動いた分だけ窓を動かす（カーソルは画面全体の座標で取る）
     bool dragging = false;
@@ -297,7 +299,14 @@ int main() {
             }
         }
         const bool live = state == vr::RecState::Recording;
-        vm.db = live ? recorder.levelDb() : -60.0;
+        if (!live) {
+            shownDb = -60.0;
+            lastLevelAt = -1.0;
+        } else if (lastLevelAt < 0.0 || GetTime() - lastLevelAt >= vr::config::kMeterIntervalS) {
+            shownDb = recorder.levelDb();
+            lastLevelAt = GetTime();
+        }
+        vm.db = shownDb;
         vm.micAvailable = !mics.empty();
         vm.startBlocked = waylandSession;
         // 録画中と一時停止中は、録音に使っているマイクの名前を出す
