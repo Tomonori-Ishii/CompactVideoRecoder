@@ -258,17 +258,19 @@ void Recorder::Impl::checkSpeakerSwitch() {
 // 切断中は、同じマイクが戻ったら再開し、利用者が別のマイクを選んだらそれを開く。
 void Recorder::Impl::checkMic() {
     constexpr std::int64_t kLostMs = 1500;
-    if (!micLost.load()) {
+    std::string request;
+    {
+        std::lock_guard<std::mutex> lock(micReqMu);
+        request = micRequest;
+    }
+    // 切断していなくても、利用者が別のマイクを選んだら開き直す（一時停止中の切り替え）
+    const bool switchRequested = !request.empty() && request != micDevice;
+    if (!micLost.load() && !switchRequested) {
         if (mic && mic->msSinceLastData() > kLostMs) {
             mic->stop();
             micLost = true;
         }
         return;
-    }
-    std::string request;
-    {
-        std::lock_guard<std::mutex> lock(micReqMu);
-        request = micRequest;
     }
     const std::string target = request.empty() ? micDevice : request;
     bool present = false;
@@ -290,6 +292,8 @@ void Recorder::Impl::checkMic() {
         micLost = false;
         std::lock_guard<std::mutex> lock(micReqMu);
         if (micRequest == target) micRequest.clear();
+    } else {
+        micLost = true;   // 開けなかったら切断中として表示し、次の確認で開き直す
     }
 }
 

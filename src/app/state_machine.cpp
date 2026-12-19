@@ -31,7 +31,7 @@ Enablement enablementFor(RecState state) {
         case RecState::Recording:
             return {false, true, true, true, false};
         case RecState::Paused:
-            return {false, true, true, true, false};
+            return {false, true, true, true, true};
         case RecState::Stopping:
             return {false, false, false, false, false};
     }

@@ -35,6 +35,10 @@ TEST_CASE("ボタンの有効・無効（design.md 2.1、F-041）") {
     CHECK(rec.mute);
     CHECK(!rec.micSelect);
 
+    auto paused = vr::enablementFor(RecState::Paused);
+    CHECK(paused.micSelect);   // 一時停止中はマイクを切り替えられる（#4）
+    CHECK(paused.mute);
+
     auto stopping = vr::enablementFor(RecState::Stopping);
     CHECK(!stopping.start);
     CHECK(!stopping.stop);
