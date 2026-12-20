@@ -207,8 +207,7 @@ int main() {
                         std::string detail;
                         if (recorder.start(opt, err, detail)) {
                             state = vr::nextState(state, vr::RecEvent::Start).value_or(state);
-                            muted = false;
-                            recorder.setMuted(false);
+                            recorder.setMuted(muted);   // 待機中に設定したミュートを引き継ぐ
                             message.clear();
                             messageIsSaved = false;
                         } else {

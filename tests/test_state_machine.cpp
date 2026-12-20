@@ -26,7 +26,7 @@ TEST_CASE("ボタンの有効・無効（design.md 2.1、F-041）") {
     CHECK(idle.start);
     CHECK(!idle.stop);
     CHECK(idle.micSelect);
-    CHECK(!idle.mute);
+    CHECK(idle.mute);   // 待機中もミュートを押せる（#3）
 
     auto rec = vr::enablementFor(RecState::Recording);
     CHECK(!rec.start);
@@ -34,6 +34,10 @@ TEST_CASE("ボタンの有効・無効（design.md 2.1、F-041）") {
     CHECK(rec.stop);
     CHECK(rec.mute);
     CHECK(!rec.micSelect);
+
+    auto paused = vr::enablementFor(RecState::Paused);
+    CHECK(paused.micSelect);   // 一時停止中はマイクを切り替えられる（#4）
+    CHECK(paused.mute);
 
     auto stopping = vr::enablementFor(RecState::Stopping);
     CHECK(!stopping.start);
